@@ -213,6 +213,7 @@ fn with_generic(fields: &[Type], recursive: bool) -> CheckedWorkspace {
     }
     let mut ws = Workspace::from_json(WS).expect("reads");
     ws.universes[0].types.push(TypeDef::Struct(StructDef {
+        closed: false,
         name: ident("G"),
         doc: None,
         params: vec![TypeParamDecl::new(ident("T"))],

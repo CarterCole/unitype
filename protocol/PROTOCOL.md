@@ -155,6 +155,13 @@ declarations that mention each other are solved together, from unused upward
 until nothing changes. This is sound because values are immutable data, and it
 changes no serialization and no address.
 
+**Open and closed structs.** A struct is open by default: a field it does not
+declare is ignored on the way in and passed along on the way out, so a producer
+that adds a field does not break its readers. A struct declared `closed` refuses
+any field it does not declare, inherited ones included, and names the field it
+refuses. Closing a struct is a claim about its data, so it is opt-in. The closed
+flag is written only when set, so it changes no address.
+
 ### 1.2 Identifiers **(frozen)**
 
 An identifier matches `[A-Za-z_][A-Za-z0-9_]*`, ASCII only.

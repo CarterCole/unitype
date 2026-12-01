@@ -82,9 +82,19 @@ pub struct StructDef {
     /// Fields declared here, not counting inherited ones.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fields: Vec<Field>,
+    /// Whether the struct refuses a field it does not declare. Structs are open
+    /// by default, so a producer that adds a field does not break its readers;
+    /// a closed struct is for data where a misspelt field must fail rather than
+    /// vanish. Its declared and inherited fields are the only ones it accepts.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub closed: bool,
     /// Non-identifying annotations.
     #[serde(default, skip_serializing_if = "Metadata::is_empty")]
     pub meta: Metadata,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// A field contract that structs can claim to satisfy.
@@ -432,6 +442,7 @@ mod tests {
     #[test]
     fn declarations_round_trip_through_json() {
         let d = TypeDef::Struct(StructDef {
+            closed: false,
             name: id("Circle"),
             doc: None,
             params: vec![],

@@ -269,6 +269,7 @@ fn strip_field_doc(f: Field) -> Field {
 fn identity_def(def: &TypeDef) -> TypeDef {
     match def {
         TypeDef::Struct(d) => TypeDef::Struct(StructDef {
+            closed: false,
             name: d.name.clone(),
             doc: None,
             params: d.params.clone(),

@@ -15,3 +15,10 @@ examples/net/generated/
 examples/monad/generated/
 examples/email/generated/
 /examples/net/rust/target
+
+# Generated output of any example, and scratch
+examples/*/generated/
+/scratch/
+*.tmp
+*.log
+*~

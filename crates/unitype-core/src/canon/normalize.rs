@@ -553,6 +553,7 @@ mod tests {
         assert_eq!(fields[0].name.as_str(), "a");
 
         let mut def = TypeDef::Struct(StructDef {
+            closed: false,
             name: id("S"),
             doc: None,
             params: vec![],

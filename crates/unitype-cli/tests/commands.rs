@@ -2063,3 +2063,42 @@ fn a_bare_value_and_an_annotated_one_cast_against_the_same_type() {
         );
     }
 }
+
+#[test]
+fn a_misspelt_cause_is_refused_because_causes_are_closed() {
+    let output = message_example(&[
+        "cast",
+        "--lang",
+        "python",
+        "--type",
+        "message::ExplainedText",
+        "--data",
+        r#"{"value":"hello","causes":{"colour":"red"}}"#,
+    ]);
+    assert!(!output.status.success(), "a misspelt cause should not cast");
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        said.contains("`colour` is not a field of this struct, which is closed"),
+        "{said}"
+    );
+}
+
+#[test]
+fn an_extra_field_on_an_open_struct_is_still_allowed() {
+    // Only closed structs refuse what they do not declare, so a producer that
+    // adds a field to an open struct does not break this reader.
+    let output = message_example(&[
+        "cast",
+        "--lang",
+        "python",
+        "--type",
+        "message::ExplainedText",
+        "--data",
+        r#"{"value":"hello","note":"kept"}"#,
+    ]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

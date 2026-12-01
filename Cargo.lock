@@ -1611,7 +1611,7 @@ checksum = "ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853"
 
 [[package]]
 name = "unitype-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "serde",
@@ -1625,7 +1625,7 @@ dependencies = [
 
 [[package]]
 name = "unitype-codegen"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64",
  "heck 0.5.0",
@@ -1637,7 +1637,7 @@ dependencies = [
 
 [[package]]
 name = "unitype-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64",
  "blake3",
@@ -1651,7 +1651,7 @@ dependencies = [
 
 [[package]]
 name = "unitype-runtime"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "indexmap",
  "serde",

@@ -119,6 +119,7 @@ fn vectors() -> BTreeMap<String, String> {
     add(
         "decl/tree",
         decl_hash(&TypeDef::Struct(StructDef {
+            closed: false,
             name: id("Tree"),
             doc: None,
             params: vec![],
@@ -139,6 +140,7 @@ fn vectors() -> BTreeMap<String, String> {
     add(
         "decl/circle-extends-shape",
         decl_hash(&TypeDef::Struct(StructDef {
+            closed: false,
             name: id("Circle"),
             doc: None,
             params: vec![],

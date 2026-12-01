@@ -98,6 +98,7 @@ impl Lifter<'_> {
 
         let name = self.available_name(hint);
         self.universe.types.push(TypeDef::Struct(StructDef {
+            closed: false,
             name: name.clone(),
             doc: None,
             params: Vec::new(),
@@ -267,6 +268,7 @@ mod tests {
     fn a_name_already_in_use_is_not_taken_over() {
         let mut u = universe();
         u.types.push(TypeDef::Struct(StructDef {
+            closed: false,
             name: Ident::new("User").unwrap(),
             doc: None,
             params: vec![],

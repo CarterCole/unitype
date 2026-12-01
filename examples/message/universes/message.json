@@ -231,7 +231,7 @@
     {
       "k": "struct",
       "name": "Causes",
-      "doc": "The four causes of a literal, and the metadata about who may use it. Every field is optional: a literal can be written short, with none of these, and cast into this form at any time. Absent means not recorded, so nothing here is a default claim. None of it changes the literal's identity.",
+      "doc": "The four causes of a literal, and the metadata about who may use it. Every field is optional: a literal can be written short, with none of these, and cast into this form at any time. Absent means not recorded, so nothing here is a default claim. None of it changes the literal's identity. It is closed: a cause spelt wrong is refused, not dropped.",
       "fields": [
         {
           "name": "material",
@@ -268,7 +268,8 @@
           "ty": "str?",
           "doc": "A declared estimate of what it costs to move, per channel. A claim, not a measurement."
         }
-      ]
+      ],
+      "closed": true
     },
     {
       "k": "struct",

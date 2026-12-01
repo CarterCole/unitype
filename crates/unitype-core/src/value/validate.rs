@@ -308,7 +308,30 @@ impl CheckedWorkspace {
                     TypeDef::Struct(_) | TypeDef::Interface(_) => {
                         let fields = self.fields_of(r).unwrap_or_default();
                         match value {
-                            Value::Record(_) => self.check_fields(value, &fields, path, errors),
+                            Value::Record(present) => {
+                                self.check_fields(value, &fields, path, errors);
+                                // A closed struct refuses what it does not declare, so a
+                                // misspelt field fails here instead of vanishing.
+                                if let TypeDef::Struct(def) = self.def_at(ix) {
+                                    if def.closed {
+                                        for key in present.keys() {
+                                            let declared = fields
+                                                .iter()
+                                                .any(|f| f.name.as_str() == key.as_str());
+                                            if !declared {
+                                                errors.push(ValueError::saying(
+                                                    &path.then(ValueSeg::Field(key.clone())),
+                                                    ty,
+                                                    value,
+                                                    format!(
+                                                        "`{key}` is not a field of this struct, which is closed"
+                                                    ),
+                                                ));
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             _ => mismatch(errors),
                         }
                     }
