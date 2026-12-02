@@ -1,0 +1,78 @@
+{
+  "name": "graph",
+  "doc": "A graph of named nodes and labelled relationships between them. A graph is directed or not. A root, if it has one, is a node that every other node is reached from, or reaches.",
+  "types": [
+    {
+      "k": "enum",
+      "name": "Reach",
+      "doc": "Which way a root's reach runs along a directed graph.",
+      "variants": [
+        {
+          "name": "from",
+          "doc": "The root reaches every node, along the edges."
+        },
+        {
+          "name": "to",
+          "doc": "Every node reaches the root, along the edges."
+        }
+      ]
+    },
+    {
+      "k": "struct",
+      "name": "Edge",
+      "doc": "A relationship from one node to another. In an undirected graph the direction is not meant, and the edge holds both ways.",
+      "fields": [
+        {
+          "name": "from",
+          "ty": "str"
+        },
+        {
+          "name": "to",
+          "ty": "str"
+        },
+        {
+          "name": "rel",
+          "doc": "What the relationship is, such as contains or feeds.",
+          "ty": "str"
+        },
+        {
+          "name": "label",
+          "doc": "Anything else the relationship needs to name, such as a parameter.",
+          "ty": "str?"
+        }
+      ]
+    },
+    {
+      "k": "struct",
+      "name": "Graph",
+      "doc": "Nodes, the edges between them, and whether the edges run one way. A root is optional. A directed graph with a root says which way its reach runs; an undirected one needs no direction, since its reach runs both ways.",
+      "fields": [
+        {
+          "name": "name",
+          "ty": "str"
+        },
+        {
+          "name": "directed",
+          "ty": "bool"
+        },
+        {
+          "name": "nodes",
+          "ty": "[str]"
+        },
+        {
+          "name": "edges",
+          "ty": "[Edge]"
+        },
+        {
+          "name": "root",
+          "ty": "str?"
+        },
+        {
+          "name": "root_reach",
+          "doc": "Only for a directed graph with a root.",
+          "ty": "Reach?"
+        }
+      ]
+    }
+  ]
+}

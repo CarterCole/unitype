@@ -1,9 +1,12 @@
 # Graphs
 
-This is a design. Nothing in the checker reads graphs yet, and nothing under
-`universes/` changes. It sits beside `time`, `space` and `actor` in this
-project, and it does not touch `task.json`, the state machine the parent session
-is prototyping.
+This is a design, and its checks are built. The `graph`, `plan` and `survey`
+universes sit beside `time`, `space` and `actor` under `universes/`, and the
+`field_survey` graph is in `graphs/field_survey.json`. `unitype plan-check` runs
+the graph rules, the plan rules, acyclicity and the windows. The checks are in
+`crates/unitype-core/src/graph.rs` and `crates/unitype-core/src/plan.rs`. The
+run-time checks (Checks 5 and 6) are not built. The design does not touch
+`task.json`, the state machine the parent session is prototyping.
 
 The design has two layers. The first is a generic graph: named nodes and
 labelled relationships between them, directed or not, rooted or not. The second
@@ -569,9 +572,13 @@ so check 2 has to type every node before OWL is asked.
 
 ## Verification
 
-- `unitype --project examples/time check`: `time checks out.` with 3 universes, 11
-  types, 0 signatures. This is the same as before the change, because no file under
-  `universes/` changed.
+- `unitype --project examples/time check`: `time checks out.` with 7 universes, 26
+  types, 7 signatures, counting `graph`, `plan` and `survey`, which the
+  declarations above were written out as.
+- `unitype --project examples/time plan-check graphs/field_survey.json`: checks
+  out. Each refusal above, in a scratch copy of the project, is refused with its
+  own message: the late route, the early `fly`, and the loop, which reports
+  `cycle: survey::a → survey::b → survey::a`.
 - In a scratch copy of the project, with every JSON block in this file written out
   as its own file: `check` passes, and `validate` accepts the graph values
   (`graph::Graph` for the two generic examples, `plan::PlanGraph` for
@@ -584,5 +591,7 @@ so check 2 has to type every node before OWL is asked.
   owl::Individual` accepts the reified `feeds` edge, and refuses it with a bare
   node name in place of an IRI. No OWL reasoner was run.
 
-Nothing here checks feeds, cycles or windows in the checker yet. Those passes are
-the next step, and they are what this design specifies.
+Checks 1 to 4 are built, and each refusal has a test in `plan.rs` or `graph.rs`.
+Checks 5 and 6 are not. Check 5 runs once a task's existence is recorded, and it
+measures delivery on a host, since a guest has no clock; check 6 is what the host
+does after a miss. Neither is in the checker yet.

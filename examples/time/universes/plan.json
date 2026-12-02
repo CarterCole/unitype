@@ -1,0 +1,44 @@
+{
+  "name": "plan",
+  "doc": "A plan graph: the plans, tasks and actors of one graph, the generic graph that relates them, and the origin every plan is called at.",
+  "types": [
+    {
+      "k": "struct",
+      "name": "PlanGraph",
+      "doc": "A directed graph of plans, tasks and actors, rooted to its result. Edges are feeds, realizes and performs.",
+      "fields": [
+        {
+          "name": "universe",
+          "doc": "The universe whose signatures are the plans.",
+          "ty": "str"
+        },
+        {
+          "name": "origin",
+          "doc": "The moment every plan is called.",
+          "ty": "time::Moment"
+        },
+        {
+          "name": "plans",
+          "ty": "[str]"
+        },
+        {
+          "name": "tasks",
+          "ty": "[str]"
+        },
+        {
+          "name": "actors",
+          "ty": "map<str, actor::Actor>"
+        },
+        {
+          "name": "existence",
+          "doc": "Where each task has run. Absent until it runs.",
+          "ty": "map<str, time::Existence>?"
+        },
+        {
+          "name": "graph",
+          "ty": "graph::Graph"
+        }
+      ]
+    }
+  ]
+}

@@ -108,6 +108,13 @@ enum Command {
         file: Option<PathBuf>,
     },
 
+    /// Check a plan graph against the project's signatures: that it is wired the
+    /// way the plan layer says, that it does not loop, and that every window fits.
+    PlanCheck {
+        /// The plan graph, as JSON.
+        file: PathBuf,
+    },
+
     /// Read data as a type and write it out as a literal in some language.
     Cast {
         /// The type, as `universe::Name`.
@@ -263,6 +270,7 @@ async fn run(cli: Cli) -> Result<(), Failure> {
         Command::Check => commands::check::run(&project, &out),
         Command::Ls { what, view } => commands::ls::run(&project, what, view, &out),
         Command::Words { name } => commands::words::run(&project, &name, &out),
+        Command::PlanCheck { file } => commands::plan::run(&project, file, &out),
         Command::Infer {
             data,
             file,

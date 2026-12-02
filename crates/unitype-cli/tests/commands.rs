@@ -2102,3 +2102,58 @@ fn an_extra_field_on_an_open_struct_is_still_allowed() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+/// The time project, which declares the field survey as a plan graph.
+fn time_project() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/time")
+}
+
+fn plan_check(project: &Path, file: &Path) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_unitype"))
+        .arg("--project")
+        .arg(project)
+        .arg("plan-check")
+        .arg(file)
+        .output()
+        .expect("the command runs")
+}
+
+#[test]
+fn the_field_survey_plan_checks_out() {
+    let project = time_project();
+    let output = plan_check(&project, &project.join("graphs/field_survey.json"));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn a_feed_that_outlasts_its_input_is_refused_and_the_file_is_named() {
+    // Route commits to ..5500, but fly takes its route by ..5000. The scratch
+    // copy keeps the example as it is.
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("plan_route_late");
+    let _ = std::fs::remove_dir_all(&dir);
+    copy_tree(&time_project(), &dir);
+
+    let survey_path = dir.join("universes/survey.json");
+    let mut survey: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(&survey_path).expect("reads the survey"),
+    )
+    .expect("parses the survey");
+    let route = survey["functions"]
+        .as_array_mut()
+        .expect("functions")
+        .iter_mut()
+        .find(|f| f["name"] == "route")
+        .expect("route is declared");
+    route["ret"] = serde_json::json!("future<Route>[wait ..5500]");
+    std::fs::write(&survey_path, survey.to_string()).expect("writes the survey");
+
+    let output = plan_check(&dir, &dir.join("graphs/field_survey.json"));
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{said}");
+    assert!(said.contains("field_survey.json does not check out"), "{said}");
+    assert!(said.contains("is not usable where"), "{said}");
+}

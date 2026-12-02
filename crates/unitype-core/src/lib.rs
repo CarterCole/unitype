@@ -32,11 +32,13 @@
 
 pub mod canon;
 pub mod check;
+pub mod graph;
 pub mod ident;
 pub mod ir;
 pub mod lang;
 pub mod link;
 pub mod meta;
+pub mod plan;
 pub mod reflect;
 pub mod value;
 

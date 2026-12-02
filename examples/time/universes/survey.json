@@ -1,0 +1,110 @@
+{
+  "name": "survey",
+  "types": [
+    {
+      "k": "struct",
+      "name": "Forecast",
+      "fields": [
+        {
+          "name": "wind_ms",
+          "ty": "f64"
+        },
+        {
+          "name": "rain_mm",
+          "ty": "f64"
+        }
+      ]
+    },
+    {
+      "k": "struct",
+      "name": "Route",
+      "fields": [
+        {
+          "name": "waypoints",
+          "ty": "i64[0..]"
+        }
+      ]
+    },
+    {
+      "k": "struct",
+      "name": "Imagery",
+      "fields": [
+        {
+          "name": "frames",
+          "ty": "i64[0..]"
+        }
+      ]
+    },
+    {
+      "k": "struct",
+      "name": "Orthomosaic",
+      "fields": [
+        {
+          "name": "pixels",
+          "ty": "i64[0..]"
+        }
+      ]
+    },
+    {
+      "k": "struct",
+      "name": "Report",
+      "fields": [
+        {
+          "name": "summary",
+          "ty": "str"
+        }
+      ]
+    }
+  ],
+  "functions": [
+    {
+      "name": "forecast",
+      "params": [],
+      "ret": "future<Forecast>[wait ..2000]"
+    },
+    {
+      "name": "route",
+      "params": [
+        {
+          "name": "forecast",
+          "ty": "future<Forecast>[wait ..2000]"
+        }
+      ],
+      "ret": "future<Route>[wait ..5000]"
+    },
+    {
+      "name": "fly",
+      "params": [
+        {
+          "name": "route",
+          "ty": "future<Route>[wait ..5000]"
+        }
+      ],
+      "ret": "future<Imagery>[wait ..605000]"
+    },
+    {
+      "name": "stitch",
+      "params": [
+        {
+          "name": "fly",
+          "ty": "future<Imagery>[wait ..605000]"
+        }
+      ],
+      "ret": "future<Orthomosaic>[wait ..725000]"
+    },
+    {
+      "name": "report",
+      "params": [
+        {
+          "name": "stitch",
+          "ty": "future<Orthomosaic>[wait ..725000]"
+        },
+        {
+          "name": "forecast",
+          "ty": "future<Forecast>[wait ..2000]"
+        }
+      ],
+      "ret": "future<Report>[wait ..730000]"
+    }
+  ]
+}

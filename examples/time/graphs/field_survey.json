@@ -1,0 +1,185 @@
+{
+  "universe": "survey",
+  "origin": "2026-06-01T06:00:00Z",
+  "plans": [
+    "forecast",
+    "route",
+    "fly",
+    "stitch",
+    "report"
+  ],
+  "tasks": [
+    "fetch_forecast",
+    "plan_route",
+    "fly_field",
+    "stitch_images",
+    "write_report"
+  ],
+  "actors": {
+    "drone": {
+      "kind": {
+        "$tag": "computer"
+      },
+      "existence": {
+        "$tag": "span",
+        "value": {
+          "start": "2026-05-01T00:00:00Z",
+          "duration_ms": 31536000000
+        }
+      },
+      "size": {
+        "$tag": "three",
+        "value": {
+          "width": 1.2,
+          "height": 0.5,
+          "depth": 1.2
+        }
+      }
+    },
+    "mapper": {
+      "kind": {
+        "$tag": "ai"
+      },
+      "existence": {
+        "$tag": "span",
+        "value": {
+          "start": "2026-01-01T00:00:00Z",
+          "duration_ms": 31536000000
+        }
+      },
+      "size": {
+        "$tag": "three",
+        "value": {
+          "width": 0.6,
+          "height": 2.0,
+          "depth": 1.0
+        }
+      }
+    },
+    "planner": {
+      "kind": {
+        "$tag": "computer"
+      },
+      "existence": {
+        "$tag": "span",
+        "value": {
+          "start": "2026-01-01T00:00:00Z",
+          "duration_ms": 31536000000
+        }
+      },
+      "size": {
+        "$tag": "three",
+        "value": {
+          "width": 0.32,
+          "height": 0.02,
+          "depth": 0.22
+        }
+      }
+    }
+  },
+  "graph": {
+    "name": "field_survey",
+    "directed": true,
+    "nodes": [
+      "forecast",
+      "route",
+      "fly",
+      "stitch",
+      "report",
+      "fetch_forecast",
+      "plan_route",
+      "fly_field",
+      "stitch_images",
+      "write_report",
+      "drone",
+      "mapper",
+      "planner"
+    ],
+    "edges": [
+      {
+        "from": "forecast",
+        "to": "route",
+        "rel": "feeds",
+        "label": "forecast"
+      },
+      {
+        "from": "route",
+        "to": "fly",
+        "rel": "feeds",
+        "label": "route"
+      },
+      {
+        "from": "fly",
+        "to": "stitch",
+        "rel": "feeds",
+        "label": "fly"
+      },
+      {
+        "from": "stitch",
+        "to": "report",
+        "rel": "feeds",
+        "label": "stitch"
+      },
+      {
+        "from": "forecast",
+        "to": "report",
+        "rel": "feeds",
+        "label": "forecast"
+      },
+      {
+        "from": "fetch_forecast",
+        "to": "forecast",
+        "rel": "realizes"
+      },
+      {
+        "from": "plan_route",
+        "to": "route",
+        "rel": "realizes"
+      },
+      {
+        "from": "fly_field",
+        "to": "fly",
+        "rel": "realizes"
+      },
+      {
+        "from": "stitch_images",
+        "to": "stitch",
+        "rel": "realizes"
+      },
+      {
+        "from": "write_report",
+        "to": "report",
+        "rel": "realizes"
+      },
+      {
+        "from": "planner",
+        "to": "fetch_forecast",
+        "rel": "performs"
+      },
+      {
+        "from": "planner",
+        "to": "plan_route",
+        "rel": "performs"
+      },
+      {
+        "from": "drone",
+        "to": "fly_field",
+        "rel": "performs"
+      },
+      {
+        "from": "mapper",
+        "to": "stitch_images",
+        "rel": "performs"
+      },
+      {
+        "from": "planner",
+        "to": "write_report",
+        "rel": "performs"
+      }
+    ],
+    "root": "report",
+    "root_reach": {
+      "$tag": "to"
+    }
+  }
+}
