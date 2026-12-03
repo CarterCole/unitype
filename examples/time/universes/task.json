@@ -1,0 +1,134 @@
+{
+  "name": "task",
+  "doc": "A task is a thread of work that moves through states. Its states are an enum, its transitions are a function over them, and its history is a fold over a finite list of events. Transitions that the table does not allow leave the state where it was.",
+  "types": [
+    {
+      "k": "struct",
+      "name": "Started",
+      "doc": "When a task started, or started running.",
+      "fields": [{ "name": "at", "ty": "time::Moment" }]
+    },
+    {
+      "k": "struct",
+      "name": "Finished",
+      "doc": "When a task finished.",
+      "fields": [{ "name": "at", "ty": "time::Moment" }]
+    },
+    {
+      "k": "struct",
+      "name": "Failure",
+      "doc": "When a task failed, and why.",
+      "fields": [
+        { "name": "at", "ty": "time::Moment" },
+        { "name": "reason", "ty": "str" }
+      ]
+    },
+    {
+      "k": "enum",
+      "name": "TaskState",
+      "doc": "Where a task is. pending and running can still change; done and failed are terminal.",
+      "variants": [
+        { "name": "pending", "doc": "Not started." },
+        { "name": "running", "payload": "Started" },
+        { "name": "done", "payload": "Finished" },
+        { "name": "failed", "payload": "Failure" }
+      ]
+    },
+    {
+      "k": "enum",
+      "name": "TaskEvent",
+      "doc": "Something that happens to a task. Each event carries the same payload as the state it leads to.",
+      "variants": [
+        { "name": "start", "payload": "Started" },
+        { "name": "finish", "payload": "Finished" },
+        { "name": "fail", "payload": "Failure" }
+      ]
+    },
+    {
+      "k": "struct",
+      "name": "Task",
+      "doc": "A named task and where it is now.",
+      "fields": [
+        { "name": "name", "ty": "str" },
+        { "name": "state", "ty": "TaskState" }
+      ]
+    }
+  ],
+  "functions": [
+    {
+      "name": "step",
+      "doc": "One transition. Terminal states stay put. An event the current state does not allow leaves the state unchanged, which is a choice made here, not something the type system enforces.",
+      "params": [
+        { "name": "state", "ty": "TaskState" },
+        { "name": "event", "ty": "TaskEvent" }
+      ],
+      "ret": "TaskState",
+      "body": {
+        "k": "match",
+        "ty": "TaskState",
+        "value": { "k": "var", "name": "state" },
+        "arms": [
+          {
+            "tag": "pending",
+            "body": {
+              "k": "match",
+              "ty": "TaskEvent",
+              "value": { "k": "var", "name": "event" },
+              "arms": [
+                {
+                  "tag": "start",
+                  "var": "e",
+                  "body": { "k": "make_variant", "ty": "TaskState", "tag": "running", "value": { "k": "var", "name": "e" } }
+                },
+                { "tag": "finish", "body": { "k": "var", "name": "state" } },
+                { "tag": "fail", "body": { "k": "var", "name": "state" } }
+              ]
+            }
+          },
+          {
+            "tag": "running",
+            "body": {
+              "k": "match",
+              "ty": "TaskEvent",
+              "value": { "k": "var", "name": "event" },
+              "arms": [
+                { "tag": "start", "body": { "k": "var", "name": "state" } },
+                {
+                  "tag": "finish",
+                  "var": "f",
+                  "body": { "k": "make_variant", "ty": "TaskState", "tag": "done", "value": { "k": "var", "name": "f" } }
+                },
+                {
+                  "tag": "fail",
+                  "var": "x",
+                  "body": { "k": "make_variant", "ty": "TaskState", "tag": "failed", "value": { "k": "var", "name": "x" } }
+                }
+              ]
+            }
+          },
+          { "tag": "done", "body": { "k": "var", "name": "state" } },
+          { "tag": "failed", "body": { "k": "var", "name": "state" } }
+        ]
+      }
+    },
+    {
+      "name": "replay",
+      "doc": "Where a task ends up after a finite history of events, starting from pending. This is a fold, so it always terminates.",
+      "params": [{ "name": "events", "ty": "[TaskEvent]" }],
+      "ret": "TaskState",
+      "body": {
+        "k": "fold",
+        "list": { "k": "var", "name": "events" },
+        "init": { "k": "make_variant", "ty": "TaskState", "tag": "pending" },
+        "ty": "TaskState",
+        "acc": "s",
+        "item": "e",
+        "body": {
+          "k": "call",
+          "sig": "task::step",
+          "args": [{ "k": "var", "name": "s" }, { "k": "var", "name": "e" }]
+        }
+      }
+    }
+  ]
+}
