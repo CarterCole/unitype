@@ -1,0 +1,290 @@
+{
+  "name": "combinators",
+  "doc": "The combinator birds, each as a proposition. A bird's signature is the principal type of its lambda term, written with all its arguments at once: a variable the term applies to two arguments is a two-parameter function. Only the identity, the kestrel and the kite have proofs, and conform holds them to their free theorems. Every other bird takes a function, and a function is not a value that can cross the wire, so no proof of one could be handed its arguments: combinator_test checks the birds as terms instead, by deriving each from S and K. Three birds have no signature because they have no type. The mockingbird `λa. aa` applies a value to itself, so its type would have to solve `A = A -> B`, which no finite type does; Ω, the mockingbird applied to itself, and the sage bird Y, which gives recursion, are built from it. A simply typed term always reaches a normal form, and that is the same guarantee the body language of §6 gives by refusing lambdas and recursion, so a total language cannot admit them.",
+  "types": [],
+  "functions": [
+    {
+      "name": "identity",
+      "doc": "I, `λa. a`. Gives back its argument. The one total proof of its proposition: a proof given an `X` and nothing else to make one from can only return that `X`.",
+      "params_decl": [{ "name": "X" }],
+      "params": [
+        { "name": "a", "ty": { "k": "param", "name": "X" } }
+      ],
+      "ret": { "k": "param", "name": "X" }
+    },
+    {
+      "name": "kestrel",
+      "doc": "K, `λab. a`. Keeps the first of two arguments: `const`. Its proposition, like the identity's, has exactly one total proof.",
+      "params_decl": [{ "name": "X" }, { "name": "Y" }],
+      "params": [
+        { "name": "a", "ty": { "k": "param", "name": "X" } },
+        { "name": "b", "ty": { "k": "param", "name": "Y" } }
+      ],
+      "ret": { "k": "param", "name": "X" }
+    },
+    {
+      "name": "kite",
+      "doc": "KI, `λab. b`. Keeps the second of two arguments. It is the kestrel applied to the identity, `K I`, and the false of the Church booleans, where the kestrel is true.",
+      "params_decl": [{ "name": "X" }, { "name": "Y" }],
+      "params": [
+        { "name": "a", "ty": { "k": "param", "name": "X" } },
+        { "name": "b", "ty": { "k": "param", "name": "Y" } }
+      ],
+      "ret": { "k": "param", "name": "Y" }
+    },
+    {
+      "name": "starling",
+      "doc": "S, `λabc. ac(bc)`. Gives one argument to two functions and applies the first answer to the second: `<*>` for functions. With the kestrel it is a basis: every other bird here is built from S and K alone.",
+      "params_decl": [{ "name": "X" }, { "name": "Y" }, { "name": "R" }],
+      "params": [
+        { "name": "a", "ty": { "k": "function", "params": [{ "k": "param", "name": "X" }, { "k": "param", "name": "Y" }], "ret": { "k": "param", "name": "R" } } },
+        { "name": "b", "ty": { "k": "function", "params": [{ "k": "param", "name": "X" }], "ret": { "k": "param", "name": "Y" } } },
+        { "name": "c", "ty": { "k": "param", "name": "X" } }
+      ],
+      "ret": { "k": "param", "name": "R" }
+    },
+    {
+      "name": "bluebird",
+      "doc": "B, `λabc. a(bc)`. Composition: `a ∘ b`.",
+      "params_decl": [{ "name": "X" }, { "name": "Y" }, { "name": "R" }],
+      "params": [
+        { "name": "a", "ty": { "k": "function", "params": [{ "k": "param", "name": "Y" }], "ret": { "k": "param", "name": "R" } } },
+        { "name": "b", "ty": { "k": "function", "params": [{ "k": "param", "name": "X" }], "ret": { "k": "param", "name": "Y" } } },
+        { "name": "c", "ty": { "k": "param", "name": "X" } }
+      ],
+      "ret": { "k": "param", "name": "R" }
+    },
+    {
+      "name": "cardinal",
+      "doc": "C, `λabc. acb`. Swaps the next two arguments: `flip`.",
+      "params_decl": [{ "name": "X" }, { "name": "Y" }, { "name": "R" }],
+      "params": [
+        { "name": "a", "ty": { "k": "function", "params": [{ "k": "param", "name": "X" }, { "k": "param", "name": "Y" }], "ret": { "k": "param", "name": "R" } } },
+        { "name": "b", "ty": { "k": "param", "name": "Y" } },
+        { "name": "c", "ty": { "k": "param", "name": "X" } }
+      ],
+      "ret": { "k": "param", "name": "R" }
+    },
+    {
+      "name": "warbler",
+      "doc": "W, `λab. abb`. Gives one argument to a binary function twice: `join` for functions.",
+      "params_decl": [{ "name": "X" }, { "name": "R" }],
+      "params": [
+        { "name": "a", "ty": { "k": "function", "params": [{ "k": "param", "name": "X" }, { "k": "param", "name": "X" }], "ret": { "k": "param", "name": "R" } } },
+        { "name": "b", "ty": { "k": "param", "name": "X" } }
+      ],
+      "ret": { "k": "param", "name": "R" }
+    },
+    {
+      "name": "psi",
+      "doc": "Ψ, `λabcd. a(bc)(bd)`. Transforms both arguments the same way, then combines them: `on`.",
+      "params_decl": [{ "name": "X" }, { "name": "Y" }, { "name": "R" }],
+      "params": [
+        { "name": "a", "ty": { "k": "function", "params": [{ "k": "param", "name": "Y" }, { "k": "param", "name": "Y" }], "ret": { "k": "param", "name": "R" } } },
+        { "name": "b", "ty": { "k": "function", "params": [{ "k": "param", "name": "X" }], "ret": { "k": "param", "name": "Y" } } },
+        { "name": "c", "ty": { "k": "param", "name": "X" } },
+        { "name": "d", "ty": { "k": "param", "name": "X" } }
+      ],
+      "ret": { "k": "param", "name": "R" }
+    },
+    {
+      "name": "phoenix",
+      "doc": "Φ, `λabcd. a(bd)(cd)`. Gives one argument to two functions and combines the answers: a fork, `liftA2` for functions.",
+      "params_decl": [{ "name": "X" }, { "name": "Y" }, { "name": "Z" }, { "name": "R" }],
+      "params": [
+        { "name": "a", "ty": { "k": "function", "params": [{ "k": "param", "name": "Y" }, { "k": "param", "name": "Z" }], "ret": { "k": "param", "name": "R" } } },
+        { "name": "b", "ty": { "k": "function", "params": [{ "k": "param", "name": "X" }], "ret": { "k": "param", "name": "Y" } } },
+        { "name": "c", "ty": { "k": "function", "params": [{ "k": "param", "name": "X" }], "ret": { "k": "param", "name": "Z" } } },
+        { "name": "d", "ty": { "k": "param", "name": "X" } }
+      ],
+      "ret": { "k": "param", "name": "R" }
+    },
+    {
+      "name": "vireo",
+      "doc": "V, `λabc. cab`. Holds two values until it is given what to do with them: the Church pair.",
+      "params_decl": [{ "name": "X" }, { "name": "Y" }, { "name": "R" }],
+      "params": [
+        { "name": "a", "ty": { "k": "param", "name": "X" } },
+        { "name": "b", "ty": { "k": "param", "name": "Y" } },
+        { "name": "c", "ty": { "k": "function", "params": [{ "k": "param", "name": "X" }, { "k": "param", "name": "Y" }], "ret": { "k": "param", "name": "R" } } }
+      ],
+      "ret": { "k": "param", "name": "R" }
+    },
+    {
+      "name": "blackbird",
+      "doc": "B₁, `λabcd. a(bcd)`. Composition after a binary function: `(f .) . g`.",
+      "params_decl": [{ "name": "X" }, { "name": "Y" }, { "name": "Z" }, { "name": "R" }],
+      "params": [
+        { "name": "a", "ty": { "k": "function", "params": [{ "k": "param", "name": "Z" }], "ret": { "k": "param", "name": "R" } } },
+        { "name": "b", "ty": { "k": "function", "params": [{ "k": "param", "name": "X" }, { "k": "param", "name": "Y" }], "ret": { "k": "param", "name": "Z" } } },
+        { "name": "c", "ty": { "k": "param", "name": "X" } },
+        { "name": "d", "ty": { "k": "param", "name": "Y" } }
+      ],
+      "ret": { "k": "param", "name": "R" }
+    },
+    {
+      "name": "bunting",
+      "doc": "B₂, `λabcde. a(bcde)`. Composition after a ternary function.",
+      "params_decl": [{ "name": "X" }, { "name": "Y" }, { "name": "Z" }, { "name": "U" }, { "name": "R" }],
+      "params": [
+        { "name": "a", "ty": { "k": "function", "params": [{ "k": "param", "name": "U" }], "ret": { "k": "param", "name": "R" } } },
+        { "name": "b", "ty": { "k": "function", "params": [{ "k": "param", "name": "X" }, { "k": "param", "name": "Y" }, { "k": "param", "name": "Z" }], "ret": { "k": "param", "name": "U" } } },
+        { "name": "c", "ty": { "k": "param", "name": "X" } },
+        { "name": "d", "ty": { "k": "param", "name": "Y" } },
+        { "name": "e", "ty": { "k": "param", "name": "Z" } }
+      ],
+      "ret": { "k": "param", "name": "R" }
+    },
+    {
+      "name": "becard",
+      "doc": "B₃, `λabcd. a(b(cd))`. Composition of three functions.",
+      "params_decl": [{ "name": "X" }, { "name": "Y" }, { "name": "Z" }, { "name": "R" }],
+      "params": [
+        { "name": "a", "ty": { "k": "function", "params": [{ "k": "param", "name": "Z" }], "ret": { "k": "param", "name": "R" } } },
+        { "name": "b", "ty": { "k": "function", "params": [{ "k": "param", "name": "Y" }], "ret": { "k": "param", "name": "Z" } } },
+        { "name": "c", "ty": { "k": "function", "params": [{ "k": "param", "name": "X" }], "ret": { "k": "param", "name": "Y" } } },
+        { "name": "d", "ty": { "k": "param", "name": "X" } }
+      ],
+      "ret": { "k": "param", "name": "R" }
+    },
+    {
+      "name": "dove",
+      "doc": "D, `λabcd. ab(cd)`. Transforms the second argument of a binary function.",
+      "params_decl": [{ "name": "X" }, { "name": "Y" }, { "name": "Z" }, { "name": "R" }],
+      "params": [
+        { "name": "a", "ty": { "k": "function", "params": [{ "k": "param", "name": "X" }, { "k": "param", "name": "Z" }], "ret": { "k": "param", "name": "R" } } },
+        { "name": "b", "ty": { "k": "param", "name": "X" } },
+        { "name": "c", "ty": { "k": "function", "params": [{ "k": "param", "name": "Y" }], "ret": { "k": "param", "name": "Z" } } },
+        { "name": "d", "ty": { "k": "param", "name": "Y" } }
+      ],
+      "ret": { "k": "param", "name": "R" }
+    },
+    {
+      "name": "dickcissel",
+      "doc": "D₁, `λabcde. abc(de)`. Transforms the third argument of a ternary function.",
+      "params_decl": [{ "name": "X" }, { "name": "Y" }, { "name": "Z" }, { "name": "U" }, { "name": "R" }],
+      "params": [
+        { "name": "a", "ty": { "k": "function", "params": [{ "k": "param", "name": "X" }, { "k": "param", "name": "Y" }, { "k": "param", "name": "U" }], "ret": { "k": "param", "name": "R" } } },
+        { "name": "b", "ty": { "k": "param", "name": "X" } },
+        { "name": "c", "ty": { "k": "param", "name": "Y" } },
+        { "name": "d", "ty": { "k": "function", "params": [{ "k": "param", "name": "Z" }], "ret": { "k": "param", "name": "U" } } },
+        { "name": "e", "ty": { "k": "param", "name": "Z" } }
+      ],
+      "ret": { "k": "param", "name": "R" }
+    },
+    {
+      "name": "dovekie",
+      "doc": "D₂, `λabcde. a(bc)(de)`. Transforms both arguments of a binary function, each its own way.",
+      "params_decl": [{ "name": "X" }, { "name": "Y" }, { "name": "Z" }, { "name": "U" }, { "name": "R" }],
+      "params": [
+        { "name": "a", "ty": { "k": "function", "params": [{ "k": "param", "name": "Y" }, { "k": "param", "name": "U" }], "ret": { "k": "param", "name": "R" } } },
+        { "name": "b", "ty": { "k": "function", "params": [{ "k": "param", "name": "X" }], "ret": { "k": "param", "name": "Y" } } },
+        { "name": "c", "ty": { "k": "param", "name": "X" } },
+        { "name": "d", "ty": { "k": "function", "params": [{ "k": "param", "name": "Z" }], "ret": { "k": "param", "name": "U" } } },
+        { "name": "e", "ty": { "k": "param", "name": "Z" } }
+      ],
+      "ret": { "k": "param", "name": "R" }
+    },
+    {
+      "name": "eagle",
+      "doc": "E, `λabcde. ab(cde)`. Feeds a binary function's answer to the second argument of another.",
+      "params_decl": [{ "name": "X" }, { "name": "Y" }, { "name": "Z" }, { "name": "U" }, { "name": "R" }],
+      "params": [
+        { "name": "a", "ty": { "k": "function", "params": [{ "k": "param", "name": "X" }, { "k": "param", "name": "U" }], "ret": { "k": "param", "name": "R" } } },
+        { "name": "b", "ty": { "k": "param", "name": "X" } },
+        { "name": "c", "ty": { "k": "function", "params": [{ "k": "param", "name": "Y" }, { "k": "param", "name": "Z" }], "ret": { "k": "param", "name": "U" } } },
+        { "name": "d", "ty": { "k": "param", "name": "Y" } },
+        { "name": "e", "ty": { "k": "param", "name": "Z" } }
+      ],
+      "ret": { "k": "param", "name": "R" }
+    },
+    {
+      "name": "bald_eagle",
+      "doc": "Ê, `λabcdefg. a(bcd)(efg)`. Combines the answers of two binary functions.",
+      "params_decl": [{ "name": "X" }, { "name": "Y" }, { "name": "U" }, { "name": "V" }, { "name": "P" }, { "name": "Q" }, { "name": "R" }],
+      "params": [
+        { "name": "a", "ty": { "k": "function", "params": [{ "k": "param", "name": "P" }, { "k": "param", "name": "Q" }], "ret": { "k": "param", "name": "R" } } },
+        { "name": "b", "ty": { "k": "function", "params": [{ "k": "param", "name": "X" }, { "k": "param", "name": "Y" }], "ret": { "k": "param", "name": "P" } } },
+        { "name": "c", "ty": { "k": "param", "name": "X" } },
+        { "name": "d", "ty": { "k": "param", "name": "Y" } },
+        { "name": "e", "ty": { "k": "function", "params": [{ "k": "param", "name": "U" }, { "k": "param", "name": "V" }], "ret": { "k": "param", "name": "Q" } } },
+        { "name": "f", "ty": { "k": "param", "name": "U" } },
+        { "name": "g", "ty": { "k": "param", "name": "V" } }
+      ],
+      "ret": { "k": "param", "name": "R" }
+    },
+    {
+      "name": "violet_starling",
+      "doc": "Σ, `λabc. a(bc)c`. The starling with its function's arguments the other way round: `=<<` for functions.",
+      "params_decl": [{ "name": "X" }, { "name": "Y" }, { "name": "R" }],
+      "params": [
+        { "name": "a", "ty": { "k": "function", "params": [{ "k": "param", "name": "Y" }, { "k": "param", "name": "X" }], "ret": { "k": "param", "name": "R" } } },
+        { "name": "b", "ty": { "k": "function", "params": [{ "k": "param", "name": "X" }], "ret": { "k": "param", "name": "Y" } } },
+        { "name": "c", "ty": { "k": "param", "name": "X" } }
+      ],
+      "ret": { "k": "param", "name": "R" }
+    },
+    {
+      "name": "zebra_dove",
+      "doc": "Δ, `λabcd. a(bc)d`. Transforms the first argument of a binary function. As a term it is the bluebird given one more argument; as a proposition it is its own, since a signature here takes all its arguments at once.",
+      "params_decl": [{ "name": "X" }, { "name": "Y" }, { "name": "Z" }, { "name": "R" }],
+      "params": [
+        { "name": "a", "ty": { "k": "function", "params": [{ "k": "param", "name": "Y" }, { "k": "param", "name": "Z" }], "ret": { "k": "param", "name": "R" } } },
+        { "name": "b", "ty": { "k": "function", "params": [{ "k": "param", "name": "X" }], "ret": { "k": "param", "name": "Y" } } },
+        { "name": "c", "ty": { "k": "param", "name": "X" } },
+        { "name": "d", "ty": { "k": "param", "name": "Z" } }
+      ],
+      "ret": { "k": "param", "name": "R" }
+    },
+    {
+      "name": "golden_eagle",
+      "doc": "ε, `λabcde. a(bcd)e`. Feeds a binary function's answer to the first argument of another. As a term it is the blackbird given one more argument.",
+      "params_decl": [{ "name": "X" }, { "name": "Y" }, { "name": "Z" }, { "name": "U" }, { "name": "R" }],
+      "params": [
+        { "name": "a", "ty": { "k": "function", "params": [{ "k": "param", "name": "Z" }, { "k": "param", "name": "U" }], "ret": { "k": "param", "name": "R" } } },
+        { "name": "b", "ty": { "k": "function", "params": [{ "k": "param", "name": "X" }, { "k": "param", "name": "Y" }], "ret": { "k": "param", "name": "Z" } } },
+        { "name": "c", "ty": { "k": "param", "name": "X" } },
+        { "name": "d", "ty": { "k": "param", "name": "Y" } },
+        { "name": "e", "ty": { "k": "param", "name": "U" } }
+      ],
+      "ret": { "k": "param", "name": "R" }
+    },
+    {
+      "name": "eastern_nicator",
+      "doc": "N, `λabcd. ab(cbd)`. Shares the second argument between two binary functions.",
+      "params_decl": [{ "name": "X" }, { "name": "Y" }, { "name": "Z" }, { "name": "R" }],
+      "params": [
+        { "name": "a", "ty": { "k": "function", "params": [{ "k": "param", "name": "X" }, { "k": "param", "name": "Z" }], "ret": { "k": "param", "name": "R" } } },
+        { "name": "b", "ty": { "k": "param", "name": "X" } },
+        { "name": "c", "ty": { "k": "function", "params": [{ "k": "param", "name": "X" }, { "k": "param", "name": "Y" }], "ret": { "k": "param", "name": "Z" } } },
+        { "name": "d", "ty": { "k": "param", "name": "Y" } }
+      ],
+      "ret": { "k": "param", "name": "R" }
+    },
+    {
+      "name": "western_nicator",
+      "doc": "ν, `λabcd. a(bcd)d`. Passes the last argument both to a binary function and on to the one its answer goes to.",
+      "params_decl": [{ "name": "X" }, { "name": "Y" }, { "name": "Z" }, { "name": "R" }],
+      "params": [
+        { "name": "a", "ty": { "k": "function", "params": [{ "k": "param", "name": "Z" }, { "k": "param", "name": "Y" }], "ret": { "k": "param", "name": "R" } } },
+        { "name": "b", "ty": { "k": "function", "params": [{ "k": "param", "name": "X" }, { "k": "param", "name": "Y" }], "ret": { "k": "param", "name": "Z" } } },
+        { "name": "c", "ty": { "k": "param", "name": "X" } },
+        { "name": "d", "ty": { "k": "param", "name": "Y" } }
+      ],
+      "ret": { "k": "param", "name": "R" }
+    },
+    {
+      "name": "pheasant",
+      "doc": "Φ₁, `λabcde. a(bde)(cde)`. The phoenix over two arguments: gives both to two binary functions and combines the answers.",
+      "params_decl": [{ "name": "X" }, { "name": "Y" }, { "name": "U" }, { "name": "V" }, { "name": "R" }],
+      "params": [
+        { "name": "a", "ty": { "k": "function", "params": [{ "k": "param", "name": "U" }, { "k": "param", "name": "V" }], "ret": { "k": "param", "name": "R" } } },
+        { "name": "b", "ty": { "k": "function", "params": [{ "k": "param", "name": "X" }, { "k": "param", "name": "Y" }], "ret": { "k": "param", "name": "U" } } },
+        { "name": "c", "ty": { "k": "function", "params": [{ "k": "param", "name": "X" }, { "k": "param", "name": "Y" }], "ret": { "k": "param", "name": "V" } } },
+        { "name": "d", "ty": { "k": "param", "name": "X" } },
+        { "name": "e", "ty": { "k": "param", "name": "Y" } }
+      ],
+      "ret": { "k": "param", "name": "R" }
+    }
+  ]
+}

@@ -1,0 +1,171 @@
+{
+  "version": "1.0",
+  "doc": "The combinator proofs in Python, Node and Rust. Each environment is one process that reads a request per line and answers it, and proves both `combinator_test::explain` and the three birds that take no function: the identity, the kestrel and the kite. `combinator_test::holds` is the bool cast of `explain` and has no proofs of its own. Paths are relative to this file.",
+  "environments": [
+    {
+      "id": "python",
+      "language": "python",
+      "doc": "CPython, standard library only.",
+      "reach": {
+        "k": "subprocess",
+        "command": "python3",
+        "args": [
+          "../proofs/combinators.py"
+        ],
+        "persistent": true,
+        "timeout_ms": 15000
+      }
+    },
+    {
+      "id": "node",
+      "language": "typescript",
+      "doc": "Node 24 or later, which runs TypeScript by dropping the types.",
+      "reach": {
+        "k": "subprocess",
+        "command": "node",
+        "args": [
+          "../proofs/combinators.ts"
+        ],
+        "persistent": true,
+        "timeout_ms": 15000
+      }
+    },
+    {
+      "id": "rust",
+      "language": "rust",
+      "doc": "A native binary. Build it first: cargo build --release --manifest-path examples/combinators/rust/Cargo.toml.",
+      "reach": {
+        "k": "subprocess",
+        "command": "../rust/target/release/combinators",
+        "args": [],
+        "persistent": true,
+        "timeout_ms": 15000
+      }
+    }
+  ],
+  "implementations": [
+    {
+      "id": "explain.python",
+      "proves": "combinator_test::explain",
+      "environment": "python",
+      "entry": "combinator_test.explain",
+      "cost": {
+        "time": "o1",
+        "space": "o1"
+      },
+      "notes": "Stops after 1000 contractions, so the cost does not grow with the input."
+    },
+    {
+      "id": "explain.node",
+      "proves": "combinator_test::explain",
+      "environment": "node",
+      "entry": "combinator_test.explain",
+      "cost": {
+        "time": "o1",
+        "space": "o1"
+      },
+      "notes": "Stops after 1000 contractions, so the cost does not grow with the input."
+    },
+    {
+      "id": "explain.rust",
+      "proves": "combinator_test::explain",
+      "environment": "rust",
+      "entry": "combinator_test.explain",
+      "cost": {
+        "time": "o1",
+        "space": "o1"
+      },
+      "notes": "Stops after 1000 contractions, so the cost does not grow with the input."
+    },
+    {
+      "id": "identity.python",
+      "proves": "combinators::identity",
+      "environment": "python",
+      "entry": "combinators.identity",
+      "cost": {
+        "time": "o1",
+        "space": "o1"
+      }
+    },
+    {
+      "id": "identity.node",
+      "proves": "combinators::identity",
+      "environment": "node",
+      "entry": "combinators.identity",
+      "cost": {
+        "time": "o1",
+        "space": "o1"
+      }
+    },
+    {
+      "id": "identity.rust",
+      "proves": "combinators::identity",
+      "environment": "rust",
+      "entry": "combinators.identity",
+      "cost": {
+        "time": "o1",
+        "space": "o1"
+      }
+    },
+    {
+      "id": "kestrel.python",
+      "proves": "combinators::kestrel",
+      "environment": "python",
+      "entry": "combinators.kestrel",
+      "cost": {
+        "time": "o1",
+        "space": "o1"
+      }
+    },
+    {
+      "id": "kestrel.node",
+      "proves": "combinators::kestrel",
+      "environment": "node",
+      "entry": "combinators.kestrel",
+      "cost": {
+        "time": "o1",
+        "space": "o1"
+      }
+    },
+    {
+      "id": "kestrel.rust",
+      "proves": "combinators::kestrel",
+      "environment": "rust",
+      "entry": "combinators.kestrel",
+      "cost": {
+        "time": "o1",
+        "space": "o1"
+      }
+    },
+    {
+      "id": "kite.python",
+      "proves": "combinators::kite",
+      "environment": "python",
+      "entry": "combinators.kite",
+      "cost": {
+        "time": "o1",
+        "space": "o1"
+      }
+    },
+    {
+      "id": "kite.node",
+      "proves": "combinators::kite",
+      "environment": "node",
+      "entry": "combinators.kite",
+      "cost": {
+        "time": "o1",
+        "space": "o1"
+      }
+    },
+    {
+      "id": "kite.rust",
+      "proves": "combinators::kite",
+      "environment": "rust",
+      "entry": "combinators.kite",
+      "cost": {
+        "time": "o1",
+        "space": "o1"
+      }
+    }
+  ]
+}

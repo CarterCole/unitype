@@ -1,0 +1,32 @@
+{
+  "doc": "Each bird as a term built from S and K, read by every proof of combinator_test::explain. A derivation names only S, K and the birds above it, so each one unfolds to S and K alone. Variables are a to g, in the order the bird takes them. `body` is what the bird applied to those variables reduces to, and is absent for a bird with no normal form to compare. Terms are written with application to the left and parentheses only around an argument that is itself an application.",
+  "birds": [
+    { "name": "starling", "symbol": "S", "derivation": "S", "vars": "abc", "body": "a c (b c)" },
+    { "name": "kestrel", "symbol": "K", "derivation": "K", "vars": "ab", "body": "a" },
+    { "name": "identity", "symbol": "I", "derivation": "S K K", "vars": "a", "body": "a" },
+    { "name": "kite", "symbol": "KI", "derivation": "K I", "vars": "ab", "body": "b" },
+    { "name": "bluebird", "symbol": "B", "derivation": "S (K S) K", "vars": "abc", "body": "a (b c)" },
+    { "name": "cardinal", "symbol": "C", "derivation": "S (B B S) (K K)", "vars": "abc", "body": "a c b" },
+    { "name": "warbler", "symbol": "W", "derivation": "S S (S K)", "vars": "ab", "body": "a b b" },
+    { "name": "vireo", "symbol": "V", "derivation": "B C (C I)", "vars": "abc", "body": "c a b" },
+    { "name": "phoenix", "symbol": "Φ", "derivation": "B (B S) B", "vars": "abcd", "body": "a (b d) (c d)" },
+    { "name": "psi", "symbol": "Ψ", "derivation": "B (Φ B (C B)) B", "vars": "abcd", "body": "a (b c) (b d)" },
+    { "name": "blackbird", "symbol": "B₁", "derivation": "B B B", "vars": "abcd", "body": "a (b c d)" },
+    { "name": "bunting", "symbol": "B₂", "derivation": "B B₁ B", "vars": "abcde", "body": "a (b c d e)" },
+    { "name": "becard", "symbol": "B₃", "derivation": "B (B B) B", "vars": "abcd", "body": "a (b (c d))" },
+    { "name": "dove", "symbol": "D", "derivation": "B B", "vars": "abcd", "body": "a b (c d)" },
+    { "name": "dickcissel", "symbol": "D₁", "derivation": "B D", "vars": "abcde", "body": "a b c (d e)" },
+    { "name": "dovekie", "symbol": "D₂", "derivation": "B (B (B B)) B", "vars": "abcde", "body": "a (b c) (d e)" },
+    { "name": "eagle", "symbol": "E", "derivation": "B B₁", "vars": "abcde", "body": "a b (c d e)" },
+    { "name": "bald_eagle", "symbol": "Ê", "derivation": "E E", "vars": "abcdefg", "body": "a (b c d) (e f g)" },
+    { "name": "violet_starling", "symbol": "Σ", "derivation": "B S C", "vars": "abc", "body": "a (b c) c" },
+    { "name": "zebra_dove", "symbol": "Δ", "derivation": "B", "vars": "abcd", "body": "a (b c) d" },
+    { "name": "golden_eagle", "symbol": "ε", "derivation": "B₁", "vars": "abcde", "body": "a (b c d) e" },
+    { "name": "eastern_nicator", "symbol": "N", "derivation": "B C (Φ B)", "vars": "abcd", "body": "a b (c b d)" },
+    { "name": "western_nicator", "symbol": "ν", "derivation": "B (B (B W)) B₁", "vars": "abcd", "body": "a (b c d) d" },
+    { "name": "pheasant", "symbol": "Φ₁", "derivation": "B Φ Φ", "vars": "abcde", "body": "a (b d e) (c d e)" },
+    { "name": "mockingbird", "symbol": "M", "derivation": "S I I", "vars": "a", "body": "a a" },
+    { "name": "omega", "symbol": "Ω", "derivation": "M M", "vars": "" },
+    { "name": "sage", "symbol": "Y", "derivation": "S (K M) (S B (K M))", "vars": "a" }
+  ]
+}
