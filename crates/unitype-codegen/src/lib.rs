@@ -23,6 +23,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod go;
 pub mod haskell;
 pub mod literal;
 pub mod python;
@@ -113,6 +114,7 @@ pub fn backend(language: &str) -> Option<Box<dyn Backend>> {
         "python" | "py" => Some(Box::new(python::Python)),
         "rust" | "rs" => Some(Box::new(rust::Rust)),
         "haskell" | "hs" => Some(Box::new(haskell::Haskell)),
+        "go" => Some(Box::new(go::Go)),
         _ => None,
     }
 }
@@ -186,13 +188,26 @@ pub fn constructors(language: &str) -> Option<literal::Constructors> {
             // that is there has to be said to be, so the walk is its own.
             typed: Some(haskell::typed_literal),
         }),
+        "go" => Some(literal::Constructors {
+            record: go::record,
+            variant: go::variant,
+            plain: go::literal,
+            // A Go tuple is a generic struct whose type has to be named, so
+            // there is no bare form to write. Unreached in practice: `typed`
+            // below writes tuples itself.
+            tuple: |parts| format!("{{{}}}", parts.join(", ")),
+            // A composite literal has to say the type it builds, and a value
+            // that is there has to be said to be before it goes where one that
+            // may be absent is wanted, so the walk is its own.
+            typed: Some(go::typed_literal),
+        }),
         _ => None,
     }
 }
 
 /// Every backend this build ships.
 pub fn backends() -> Vec<Box<dyn Backend>> {
-    ["typescript", "python", "rust", "haskell"]
+    ["typescript", "python", "rust", "haskell", "go"]
         .into_iter()
         .filter_map(backend)
         .collect()

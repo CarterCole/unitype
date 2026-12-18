@@ -90,7 +90,7 @@ today.
 - **The expression language.** Total by construction, and now able to say
   something: a `fold` carries a value through a list, `case` and `match` take
   an optional and an enum apart, and a closed set of operations compares,
-  adds, and counts. `demo::sorted` checks that a list is in order in all four
+  adds, and counts. `demo::sorted` checks that a list is in order in all five
   target languages without anyone implementing it.
 - **Reading.** Text becomes a value *against* a type, which is what lets an
   object become a map and `"Red"` become a variant.
@@ -114,11 +114,11 @@ today.
   has somewhere to run where it can only answer. Behind `--features wasm`,
   because the engine is a large thing to build for a capability not every
   workspace wants.
-- **Code generation.** TypeScript, Python, Rust, and Haskell — checked by
-  running the generated code in all four and comparing what it produces against
-  what unitype says the value is. The Python, Node and Haskell harnesses are
+- **Code generation.** TypeScript, Python, Rust, Haskell, and Go — checked by
+  running the generated code in all five and comparing what it produces against
+  what unitype says the value is. The Python, Node, Haskell and Go harnesses are
   each reached through the dispatcher as a proof. Generic declarations and
-  signatures keep their parameters and bounds in all four; generic Python is
+  signatures keep their parameters and bounds in all five; generic Python is
   written in the type parameter syntax of 3.12, and everything else still reads
   on 3.10. A value written against its type takes the shape each language's own
   JSON gives it — a tuple is an array, a map an object, bytes base64 text — so
@@ -126,7 +126,10 @@ today.
   reads. Haskell needs nothing but what comes with GHC: its instances are
   written against a small JSON module generated beside the universes, so
   nothing is fetched, and a field is named after the type that holds it
-  (`circleRadius`) because a Haskell module has one space for them all.
+  (`circleRadius`) because a Haskell module has one space for them all. Go
+  needs nothing but its standard library, and Go 1.24: a universe is a package
+  in one generated module, what may be absent is a pointer, an enum is a struct
+  with a tag, and the output is what `gofmt` and `go vet` accept.
 - **The `unitype` command**, over all of it.
 - **Conformance.** The proofs of one proposition checked against each other,
   since `sort` and `reverse` have the same type and only running both tells them
@@ -139,9 +142,9 @@ today.
 - **Reflection.** A built-in universe describes the representation, and is
   checked against it, so it cannot drift.
 
-797 tests, including the subtyping, inference and shape laws as property
+990 tests, including the subtyping, inference and shape laws as property
 tests, and pinned golden vectors that make canonical drift impossible to do by
-accident. 808 with the sandbox turned on.
+accident. 1001 with the sandbox turned on.
 
 ```bash
 cargo test
@@ -185,6 +188,8 @@ cargo run -p unitype-cli -- --project examples/demo bridge \
 cargo run -p unitype-cli -- --project examples/demo cast --lang rust \
     --type demo::Circle --data '{"id":"c-1","kind":"circle","radius":2.5}'
 cargo run -p unitype-cli -- --project examples/demo cast --lang haskell \
+    --type demo::Circle --data '{"id":"c-1","kind":"circle","radius":2.5}'
+cargo run -p unitype-cli -- --project examples/demo cast --lang go \
     --type demo::Circle --data '{"id":"c-1","kind":"circle","radius":2.5}'
 
 # Do the two proofs of sort actually agree? And do the two proofs of
@@ -296,6 +301,50 @@ proof of `demo::sort`. It is held to the signature like any other, and `conform`
 checks it against the Rust and Python ones. A proof of a generic proposition
 takes its elements as `Json`. Nothing in Haskell stops it looking inside one, so
 the free theorem is checked rather than assumed.
+
+A proof can be written in Go as well, with nothing but the Go toolchain. `gen`
+writes one module, and in it a package for each universe and, beside them, the
+two every proof shares: `unitype.go`, which holds what Go has no word for — a
+tuple, `Json`, the pointer that says a value is there — and `harness.go`, which
+answers a request. A proof is an ordinary function of any number of arguments
+over the generated types, and `unitype.Proves` is all it takes to be reachable:
+
+```go
+package main
+
+import (
+	"sort"
+
+	"unitype"
+)
+
+func sorted(xs []int64) []int64 {
+	out := append([]int64{}, xs...)
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out
+}
+
+func main() {
+	unitype.Main(unitype.Proofs{"sort": unitype.Proves(sorted)})
+}
+```
+
+```bash
+cargo run -p unitype-cli -- --project examples/demo gen --lang go
+# put the file in a directory of the module `gen` wrote, then build it there
+cd examples/demo/generated/go && go build -o ../../sortproof ./sortproof
+```
+
+Then point an environment at the program (`"reach": {"k": "subprocess",
+"command": "../sortproof"}`), and register it as a proof of `demo::sort`. It is
+held to the signature like any other, and `conform` checks it against the Rust
+and Python ones. A proof of a generic proposition is instantiated at
+`unitype.Json`, which holds whatever it is given — `unitype.Proves(Reverse[unitype.Json])`
+— and nothing in Go stops it looking inside one, so the free theorem is
+checked rather than assumed. Go waits by blocking, so a value that arrives
+later is written as the value, and a function that returns one returns it when
+it has it. The generated module is called `unitype`; to put it in a module of
+your own, change the name in `go.mod` and in the imports.
 
 ## What it looks like
 
@@ -431,7 +480,7 @@ choice a policy decision rather than an architectural one.
 protocol/PROTOCOL.md        the spec (normative), so this is implementable elsewhere
 crates/unitype-core/        symbolic IR, canonical form, addressing, checker
 crates/unitype-runtime/     implementation registry, executors, policy dispatch
-crates/unitype-codegen/     TypeScript, Python, Rust, and Haskell backends
+crates/unitype-codegen/     TypeScript, Python, Rust, Haskell, and Go backends
 crates/unitype-cli/         the `unitype` command
 examples/demo/              a worked example: shapes, three proofs of sort, a bridge
 examples/http/              one call, and what each platform calls it

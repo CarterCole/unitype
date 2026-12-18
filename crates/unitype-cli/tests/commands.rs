@@ -52,6 +52,19 @@ fn have_ghc() -> bool {
         .is_ok_and(|s| s.success())
 }
 
+/// Whether this Go reads the generated module, which asks for 1.24.
+fn have_go() -> bool {
+    let Ok(output) = Command::new("go").arg("version").output() else {
+        return false;
+    };
+    String::from_utf8_lossy(&output.stdout)
+        .split_whitespace()
+        .find_map(|word| word.strip_prefix("go1."))
+        .and_then(|rest| rest.split('.').next())
+        .and_then(|minor| minor.parse::<u32>().ok())
+        .is_some_and(|minor| minor >= 24)
+}
+
 fn have_python() -> bool {
     Command::new("python3")
         .arg("--version")
@@ -220,6 +233,12 @@ fn a_value_comes_out_as_something_each_language_would_have_written() {
     );
     assert!(haskell.contains("circleRadius = 2.5"), "{haskell}");
     assert_eq!(haskell, written("hs"));
+
+    // Go builds a struct from a composite literal that names its package, and a
+    // field is named for the capital Go makes it exported with.
+    let go = written("go");
+    assert!(go.starts_with("demo.Circle{Id: \"c-1\""), "{go}");
+    assert!(go.contains("Radius: 2.5"), "{go}");
 }
 
 #[test]
@@ -2156,4 +2175,348 @@ fn a_feed_that_outlasts_its_input_is_refused_and_the_file_is_named() {
     assert_eq!(output.status.code(), Some(2), "{said}");
     assert!(said.contains("field_survey.json does not check out"), "{said}");
     assert!(said.contains("is not usable where"), "{said}");
+}
+
+#[test]
+fn a_go_proof_is_handed_a_tuple_a_map_and_bytes_the_way_go_reads_them() {
+    // The same arguments and answers as the Python and Haskell proofs above,
+    // through the harness `gen` writes, and a program built from it.
+    if !have_go() {
+        eprintln!("no go of 1.24 or later on this machine; skipping");
+        return;
+    }
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("typed_arguments_go");
+    let _ = std::fs::remove_dir_all(&dir);
+    let write = |at: PathBuf, text: &str| {
+        std::fs::create_dir_all(at.parent().expect("a parent")).expect("makes a directory");
+        std::fs::write(at, text).expect("writes");
+    };
+    write(
+        dir.join("unitype.json"),
+        r#"{"name":"typed","universes":["universes"],"impls":["impls"]}"#,
+    );
+    write(
+        dir.join("universes/t.json"),
+        r#"{"name":"t","functions":[
+            {"name":"swap","params":[{"name":"p","ty":{"k":"tuple","items":["i64","str"]}}],
+             "ret":{"k":"tuple","items":["str","i64"]}},
+            {"name":"total","params":[{"name":"m","ty":"map<str, i64>"}],"ret":"i64"},
+            {"name":"size","params":[{"name":"b","ty":"bytes"}],"ret":"i64"},
+            {"name":"numbers","params":[{"name":"m","ty":"map<i64, str>"}],"ret":"[i64]"},
+            {"name":"numbered","params":[{"name":"n","ty":"i64"}],"ret":"map<i64, bytes>"},
+            {"name":"echo","params":[{"name":"b","ty":"bytes"}],"ret":"bytes"}]}"#,
+    );
+    let generated = in_project(
+        &dir,
+        &[
+            "gen",
+            "--lang",
+            "go",
+            "--out",
+            &dir.join("gen").to_string_lossy(),
+        ],
+    );
+    assert!(
+        generated.status.success(),
+        "{}",
+        String::from_utf8_lossy(&generated.stderr)
+    );
+
+    // Written against the types the generated signatures give: a pair to take
+    // apart, maps to read, and bytes that are already bytes. It sits in the
+    // module `gen` wrote, which is where the packages it imports are.
+    let module = dir.join("gen/go");
+    write(
+        module.join("proofs/main.go"),
+        r#"package main
+
+import (
+	"sort"
+
+	"unitype"
+)
+
+func swap(p unitype.Tuple2[int64, string]) unitype.Tuple2[string, int64] {
+	return unitype.Tuple2[string, int64]{V0: p.V1, V1: p.V0}
+}
+
+func total(m map[string]int64) int64 {
+	var sum int64
+	for _, n := range m {
+		sum += n
+	}
+	return sum
+}
+
+func size(b []byte) int64 { return int64(len(b)) }
+
+// Property names are text, so the keys were the digits of the integers.
+func numbers(m map[int64]string) []int64 {
+	keys := []int64{}
+	for key := range m {
+		keys = append(keys, key)
+	}
+	sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
+	return keys
+}
+
+func numbered(n int64) map[int64][]byte {
+	return map[int64][]byte{n: {byte(n)}}
+}
+
+func echo(b []byte) []byte { return b }
+
+func main() {
+	unitype.Main(unitype.Proofs{
+		"swap":     unitype.Proves(swap),
+		"total":    unitype.Proves(total),
+		"size":     unitype.Proves(size),
+		"numbers":  unitype.Proves(numbers),
+		"numbered": unitype.Proves(numbered),
+		"echo":     unitype.Proves(echo),
+	})
+}
+"#,
+    );
+    let built = Command::new("go")
+        .args(["build", "-o", "../../proofs.bin", "./proofs"])
+        .env("GOTOOLCHAIN", "local")
+        .current_dir(&module)
+        .output()
+        .expect("runs go");
+    assert!(
+        built.status.success(),
+        "the proofs did not build:\n{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+
+    let program = dir.join("proofs.bin");
+    let entry = |id: &str, sig: &str, name: &str, time: &str| {
+        format!(
+            r#"{{"id":"{id}","proves":"t::{sig}","environment":"go","entry":"{name}",
+                "cost":{{"time":"{time}","space":"o1"}}}}"#
+        )
+    };
+    write(
+        dir.join("impls/go.json"),
+        &format!(
+            r#"{{"version":"1.0","environments":[{{"id":"go","language":"go",
+                "reach":{{"k":"subprocess","command":{:?}}}}}],
+              "implementations":[{}]}}"#,
+            program.to_string_lossy(),
+            [
+                entry("swap.go", "swap", "swap", "o1"),
+                entry("total.go", "total", "total", "o_n"),
+                entry("size.go", "size", "size", "o1"),
+                entry("numbers.go", "numbers", "numbers", "o_n"),
+                entry("numbered.go", "numbered", "numbered", "o1"),
+                entry("echo.go", "echo", "echo", "o1"),
+            ]
+            .join(",")
+        ),
+    );
+
+    for (sig, args, answer) in [
+        ("t::swap", r#"[[1, "a"]]"#, serde_json::json!(["a", 1])),
+        ("t::total", r#"[{"a": 1, "b": 2}]"#, serde_json::json!(3)),
+        ("t::size", r#"["AQID"]"#, serde_json::json!(3)),
+        (
+            "t::numbers",
+            r#"[{"20": "b", "1": "a"}]"#,
+            serde_json::json!([1, 20]),
+        ),
+        ("t::numbered", "[7]", serde_json::json!({"7": "Bw=="})),
+        ("t::echo", r#"["AAEC"]"#, serde_json::json!("AAEC")),
+    ] {
+        let output = in_project(&dir, &["--json", "run", sig, "--args", args]);
+        assert!(
+            output.status.success(),
+            "{sig}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let said: serde_json::Value = serde_json::from_slice(&output.stdout).expect("JSON");
+        assert_eq!(said["value"], answer, "{sig}");
+        assert_eq!(
+            said["implementation"],
+            sig.replace("t::", "") + ".go",
+            "{sig}"
+        );
+    }
+}
+
+#[test]
+fn a_go_proof_of_a_generic_proposition_is_held_to_its_theorem() {
+    // A proof of `reverse[T]` in Go is instantiated at `Json`, which holds
+    // whatever it is given and looks at none of it unless it chooses to. One
+    // that never chooses holds; one that sorts when it happens to see integers
+    // does not, and is named.
+    if !have_go() {
+        eprintln!("no go of 1.24 or later on this machine; skipping");
+        return;
+    }
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("go_free_theorem");
+    let _ = std::fs::remove_dir_all(&dir);
+    let write = |at: PathBuf, text: &str| {
+        std::fs::create_dir_all(at.parent().expect("a parent")).expect("makes a directory");
+        std::fs::write(at, text).expect("writes");
+    };
+    write(
+        dir.join("unitype.json"),
+        r#"{"name":"free","universes":["universes"],"impls":["impls"]}"#,
+    );
+    write(
+        dir.join("universes/free.json"),
+        r#"{"name":"free","functions":[
+            {"name":"reverse","params_decl":[{"name":"T"}],
+             "params":[{"name":"xs","ty":{"k":"list","of":{"k":"param","name":"T"}}}],
+             "ret":{"k":"list","of":{"k":"param","name":"T"}}}]}"#,
+    );
+    let generated = in_project(
+        &dir,
+        &[
+            "gen",
+            "--lang",
+            "go",
+            "--out",
+            &dir.join("gen").to_string_lossy(),
+        ],
+    );
+    assert!(generated.status.success());
+    let module = dir.join("gen/go");
+
+    let build = |name: &str, source: &str| {
+        write(module.join(name).join("main.go"), source);
+        let built = Command::new("go")
+            .args(["build", "-o", &format!("{name}.bin"), &format!("./{name}")])
+            .env("GOTOOLCHAIN", "local")
+            .current_dir(&module)
+            .output()
+            .expect("runs go");
+        assert!(
+            built.status.success(),
+            "{name} did not build:\n{}",
+            String::from_utf8_lossy(&built.stderr)
+        );
+        module.join(format!("{name}.bin"))
+    };
+    let lawful = build(
+        "lawful",
+        r#"package main
+
+import "unitype"
+
+func flipped(xs []unitype.Json) []unitype.Json {
+	out := []unitype.Json{}
+	for i := len(xs) - 1; i >= 0; i-- {
+		out = append(out, xs[i])
+	}
+	return out
+}
+
+func main() {
+	unitype.Main(unitype.Proofs{"reverse": unitype.Proves(flipped)})
+}
+"#,
+    );
+    let cheat = build(
+        "cheat",
+        r#"package main
+
+import (
+	"encoding/json"
+	"sort"
+
+	"unitype"
+)
+
+func sorted(xs []unitype.Json) []unitype.Json {
+	out := append([]unitype.Json{}, xs...)
+	numbers := make([]int64, len(xs))
+	for i, x := range xs {
+		if json.Unmarshal(x, &numbers[i]) != nil {
+			// Not an integer, so it does what a reverse does.
+			for a, b := 0, len(out)-1; a < b; a, b = a+1, b-1 {
+				out[a], out[b] = out[b], out[a]
+			}
+			return out
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		var a, b int64
+		json.Unmarshal(out[i], &a)
+		json.Unmarshal(out[j], &b)
+		return a < b
+	})
+	return out
+}
+
+func main() {
+	unitype.Main(unitype.Proofs{"reverse": unitype.Proves(sorted)})
+}
+"#,
+    );
+
+    let manifest = |programs: &[(&str, &Path)]| {
+        let environments: Vec<String> = programs
+            .iter()
+            .map(|(id, program)| {
+                format!(
+                    r#"{{"id":"{id}","language":"go","reach":{{"k":"subprocess","command":{:?}}}}}"#,
+                    program.to_string_lossy()
+                )
+            })
+            .collect();
+        let implementations: Vec<String> = programs
+            .iter()
+            .map(|(id, _)| {
+                format!(
+                    r#"{{"id":"reverse.{id}","proves":"free::reverse","environment":"{id}",
+                        "entry":"reverse","cost":{{"time":"o_n","space":"o_n"}}}}"#
+                )
+            })
+            .collect();
+        format!(
+            r#"{{"version":"1.0","environments":[{}],"implementations":[{}]}}"#,
+            environments.join(","),
+            implementations.join(",")
+        )
+    };
+
+    write(dir.join("impls/go.json"), &manifest(&[("lawful", &lawful)]));
+    let held = in_project(&dir, &["--json", "conform"]);
+    assert!(
+        held.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&held.stdout),
+        String::from_utf8_lossy(&held.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&held.stdout).expect("JSON");
+    let theorem = &report["theorems"].as_array().expect("a list")[0];
+    for trial in theorem["trials"].as_array().expect("a list") {
+        assert_eq!(
+            trial["verdicts"]["reverse.lawful"], "held",
+            "ran, rather than being skipped into holding: {trial}"
+        );
+    }
+
+    write(
+        dir.join("impls/go.json"),
+        &manifest(&[("lawful", &lawful), ("cheat", &cheat)]),
+    );
+    let broken = in_project(&dir, &["conform"]);
+    assert_eq!(
+        broken.status.code(),
+        Some(4),
+        "the same exit as a disagreement"
+    );
+    let said = String::from_utf8_lossy(&broken.stdout);
+    assert!(said.contains("reverse.cheat"), "{said}");
+    assert!(
+        said.contains("naturality"),
+        "the law it broke is named: {said}"
+    );
+    assert!(
+        !said.contains("x reverse.lawful"),
+        "the proof that held is not blamed: {said}"
+    );
 }

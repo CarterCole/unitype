@@ -57,7 +57,7 @@ pub fn run(
         let how = unitype_codegen::constructors(lang).ok_or_else(|| {
             Failure::usage(format!(
                 "`{lang}` is not a language this writes. \
-                 Try json, typescript, python, rust, or haskell."
+                 Try json, typescript, python, rust, haskell, or go."
             ))
         })?;
         unitype_codegen::literal::typed(&project.workspace, &profile, &how, &value, &ty)

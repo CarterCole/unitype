@@ -9,10 +9,10 @@
 //! what unitype itself says the value is. If a backend drifts, the languages
 //! stop agreeing here rather than somewhere expensive.
 //!
-//! All four are run: Python by the interpreter, TypeScript by a Node that
+//! All five are run: Python by the interpreter, TypeScript by a Node that
 //! reads it directly, Rust by building a small crate around the module, Haskell
-//! by compiling it with GHC. A file that only looks right is not evidence of
-//! anything.
+//! by compiling it with GHC, Go by building a program against the packages. A
+//! file that only looks right is not evidence of anything.
 //!
 //! Where an interpreter is missing, its half is skipped and said so. The point
 //! of generating for a language is that the language is not this program's
@@ -21,7 +21,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use unitype_codegen::{Backend, GenOptions, haskell, python, rust, typescript};
+use unitype_codegen::{Backend, GenOptions, go, haskell, python, rust, typescript};
 use unitype_core::check::{CheckedWorkspace, check_workspace};
 use unitype_core::ir::{Type, TypeRef};
 use unitype_core::{Ident, Workspace};
@@ -678,6 +678,7 @@ fn every_backend_names_the_same_fields() {
         Box::new(python::Python),
         Box::new(rust::Rust),
         Box::new(haskell::Haskell),
+        Box::new(go::Go),
     ] {
         let files = backend
             .generate(&ws, &GenOptions::default())
@@ -1628,4 +1629,777 @@ main = mapM_ (either fail TIO.putStrLn . renderJson)
             "the literal written for {qualified} means some other value"
         );
     }
+}
+
+/// Whether this Go reads the generated module: it asks for 1.24, which is where
+/// `omitzero` and generic aliases arrived. Without a Go new enough there is no
+/// toolchain to fetch one with, so the tests skip.
+fn have_go() -> bool {
+    let Ok(output) = Command::new("go").arg("version").output() else {
+        return false;
+    };
+    let said = String::from_utf8_lossy(&output.stdout);
+    said.split_whitespace()
+        .find_map(|word| word.strip_prefix("go1."))
+        .and_then(|rest| rest.split('.').next())
+        .and_then(|minor| minor.parse::<u32>().ok())
+        .is_some_and(|minor| minor >= 24)
+}
+
+/// Writes what the Go backend produced where it belongs, since Go keeps a
+/// package to a directory, and says where the module is.
+fn emit_go(ws: &CheckedWorkspace, into: &Path) -> PathBuf {
+    let files = go::Go
+        .generate(ws, &GenOptions::default())
+        .expect("generates");
+    for file in files {
+        let path = into.join(&file.path);
+        std::fs::create_dir_all(path.parent().expect("a parent")).expect("makes the directory");
+        std::fs::write(&path, file.contents).expect("writes the file");
+    }
+    let root = into.join("go");
+
+    // What is generated is held to what Go holds anything to, before it is used:
+    // laid out the way `gofmt` lays it out, and nothing `go vet` would stop at.
+    let unformatted = Command::new("gofmt")
+        .args(["-l", "."])
+        .current_dir(&root)
+        .output()
+        .expect("runs gofmt");
+    assert_eq!(
+        String::from_utf8_lossy(&unformatted.stdout).trim(),
+        "",
+        "gofmt would lay these files out some other way"
+    );
+    let vetted = Command::new("go")
+        .args(["vet", "./..."])
+        .env("GOTOOLCHAIN", "local")
+        .current_dir(&root)
+        .output()
+        .expect("runs go");
+    assert!(
+        vetted.status.success(),
+        "go vet stopped at the generated Go:\n{}",
+        String::from_utf8_lossy(&vetted.stderr)
+    );
+    root
+}
+
+/// Builds a program in a directory of the module, and says where it is.
+///
+/// It is built before it is run, so that a driver that fails when it runs is
+/// not taken for a package that would not compile.
+fn build_go(root: &Path, program: &str) -> PathBuf {
+    let built = Command::new("go")
+        .args([
+            "build",
+            "-o",
+            &format!("{program}.bin"),
+            &format!("./{program}"),
+        ])
+        .env("GOTOOLCHAIN", "local")
+        .current_dir(root)
+        .output()
+        .expect("runs go");
+    assert!(
+        built.status.success(),
+        "the generated Go did not build:\n{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    root.join(format!("{program}.bin"))
+}
+
+/// The driver's output, run with some arguments.
+fn run_go(program: &Path, args: &[&str]) -> serde_json::Value {
+    let output = Command::new(program)
+        .args(args)
+        .output()
+        .expect("runs the program");
+    assert!(
+        output.status.success(),
+        "the generated Go failed when it ran:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).expect("valid JSON")
+}
+
+#[test]
+fn the_generated_go_compiles_and_produces_the_shape_it_promised() {
+    if !have_go() {
+        eprintln!("no go of 1.24 or later on this machine; skipping");
+        return;
+    }
+
+    let dir = scratch("go_wire");
+    let root = emit_go(&workspace(), &dir);
+    std::fs::create_dir_all(root.join("check")).expect("makes the directory");
+    std::fs::write(
+        root.join("check/main.go"),
+        r#"package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+
+	"unitype"
+	"unitype/demo"
+)
+
+func must(err error) {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+// Read the way it arrives, written the way it leaves: what comes out is
+// whatever the generated types believe the shape to be.
+func main() {
+	var circle demo.Circle
+	must(json.Unmarshal([]byte(os.Args[1]), &circle))
+	var loose demo.Loose
+	must(json.Unmarshal([]byte(os.Args[2]), &loose))
+	noted := circle
+	noted.Note = unitype.Some("hi")
+
+	var red demo.Colour
+	redErr := json.Unmarshal([]byte(`"red"`), &red)
+	var green demo.Colour
+	greenErr := json.Unmarshal([]byte(`"green"`), &green)
+
+	forms := map[string]any{
+		"total":         demo.Total([]int64{1, 2, 3, 4}),
+		"ordered":       demo.Ordered([]int64{1, 2, 2, 5}),
+		"unordered":     demo.Ordered([]int64{3, 1}),
+		"note":          demo.NoteOr(circle),
+		"small":         demo.Measure(demo.SizeSmall()),
+		"large":         demo.Measure(demo.SizeLarge(21)),
+		"two_tags":      demo.TwoTags(circle),
+		"mark":          demo.MarkFn(5),
+		"last":          demo.LastOf([]int64{1, 2, 3}),
+		"last_empty":    demo.LastOf([]int64{}),
+		"radius":        demo.RadiusOf(circle),
+		"positive":      demo.Positive(3),
+		"not_positive":  demo.Positive(-1),
+		"fallback":      demo.NoteOrElse(circle, unitype.Some("x")),
+		"no_fallback":   demo.NoteOrElse(circle, nil),
+		"noted":         demo.NoteOrElse(noted, nil),
+		"small_hint":    demo.Hint(demo.SizeSmall()),
+		"large_hint":    demo.Hint(demo.SizeLarge(21)),
+		"noted_as":      demo.NotedAs(noted, "hi"),
+		"not_noted_as":  demo.NotedAs(circle, "hi"),
+		"with_gap":      demo.WithGap(5),
+		"pin":           demo.PinAt(5),
+		"loose":         demo.LooseAt(5),
+		"gaps":          demo.Gaps(),
+		"pair":          demo.Pair(),
+		"bound_pair":    demo.BoundPair(5),
+		"settled_small": demo.Settled([]int64{1, 2, 3}),
+		"settled_large": demo.Settled([]int64{4}),
+	}
+
+	redSaid := "refused"
+	if redErr == nil {
+		redSaid = string(red)
+	}
+	must(json.NewEncoder(os.Stdout).Encode(map[string]any{
+		"circle": circle,
+		"loose":  loose,
+		"label":  demo.LabelOf(circle),
+		"red":    redSaid,
+		"green":  greenErr == nil,
+		"forms":  forms,
+	}))
+}
+"#,
+    )
+    .expect("writes the driver");
+
+    let program = build_go(&root, "check");
+    let produced = run_go(&program, &[&expected_json(), &loose_json()]);
+
+    assert_eq!(
+        normalize(&produced["circle"].to_string()),
+        normalize(&expected_json()),
+        "the generated struct read and wrote a different shape than unitype \
+         says the value has"
+    );
+    assert_eq!(
+        normalize(&produced["loose"].to_string()),
+        normalize(&loose_json()),
+        "fields that may be absent have to read when they are not there, and \
+         be left out again when they are written"
+    );
+    assert_eq!(
+        normalize(&produced["label"].to_string()),
+        normalize(LABEL),
+        "the body, as Go, answered differently"
+    );
+    assert_eq!(
+        normalize(&produced["forms"].to_string()),
+        normalize(FORMS),
+        "the bodies, as Go, answered differently"
+    );
+    assert_eq!(produced["red"], "red", "a name travels as the string it is");
+    assert_eq!(
+        produced["green"], false,
+        "a string the union does not admit should be refused"
+    );
+}
+
+#[test]
+fn generated_go_generics_compile_and_hold_what_unitype_says() {
+    if !have_go() {
+        eprintln!("no go of 1.24 or later on this machine; skipping");
+        return;
+    }
+    let dir = scratch("go_generic");
+    let root = emit_go(&generic_workspace(), &dir);
+    std::fs::create_dir_all(root.join("check")).expect("makes the directory");
+    std::fs::write(
+        root.join("check/main.go"),
+        r#"package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+
+	"unitype/generic"
+)
+
+func must(err error) {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func main() {
+	var uses generic.Uses
+	must(json.Unmarshal([]byte(os.Args[1]), &uses))
+	must(json.NewEncoder(os.Stdout).Encode(map[string]any{
+		"uses":  uses,
+		"konst": generic.Konst(int64(3), "a"),
+		"unbox": generic.Unbox(generic.Box[[]int64]{Value: []int64{4}}),
+	}))
+}
+"#,
+    )
+    .expect("writes the driver");
+
+    let program = build_go(&root, "check");
+    let produced = run_go(&program, &[&uses_json()]);
+    agrees("Go", &produced.to_string());
+
+    let source = std::fs::read_to_string(root.join("generic/generic.go")).expect("reads");
+    for expected in [
+        "type Box[T any] struct {",
+        "type Labelled[T any, N Named] struct {",
+        "type Outcome[T any, E any] struct {",
+        "type Flip[A any, B any] = Outcome[B, A]",
+        "type Swap[A any, B any] = unitype.Tuple2[B, A]",
+        "Outcome[int64, string]",
+        "func Konst[A any, B any](x A, y B) A {",
+        "func Unbox[T any](b Box[T]) T {",
+    ] {
+        assert!(
+            source.contains(expected),
+            "missing `{expected}` in:\n{source}"
+        );
+    }
+}
+
+#[test]
+fn generated_go_holds_maps_keyed_by_integers_and_bytes_the_way_unitype_writes_them() {
+    if !have_go() {
+        eprintln!("no go of 1.24 or later on this machine; skipping");
+        return;
+    }
+    let dir = scratch("go_carried");
+    let root = emit_go(&carried_workspace(), &dir);
+    std::fs::create_dir_all(root.join("check")).expect("makes the directory");
+    std::fs::write(
+        root.join("check/main.go"),
+        r#"package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+
+	"unitype/carried"
+)
+
+func must(err error) {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func main() {
+	var doc carried.Doc
+	must(json.Unmarshal([]byte(os.Args[1]), &doc))
+
+	// Every length from nothing up, so that each amount of padding is written.
+	lengths := []json.RawMessage{}
+	for n := 1; n <= 7; n++ {
+		var bytes []byte
+		for i := 0; i <= n; i++ {
+			bytes = append(bytes, byte(i*37+250))
+		}
+		text, err := json.Marshal(bytes)
+		must(err)
+		lengths = append(lengths, text)
+	}
+	empty, err := json.Marshal([]byte{})
+	must(err)
+	lengths = append(lengths, empty)
+
+	// Text that is not base64 as unitype writes it.
+	refused := []bool{}
+	for _, text := range []string{`"A"`, `"A==="`, `"A!=="`, `"=AAA"`, `"AA=A"`} {
+		var bytes []byte
+		refused = append(refused, json.Unmarshal([]byte(text), &bytes) != nil)
+	}
+
+	blobs := []int{}
+	for _, blob := range doc.Blobs {
+		blobs = append(blobs, len(blob))
+	}
+	must(json.NewEncoder(os.Stdout).Encode(map[string]any{
+		"doc":     doc,
+		"lengths": lengths,
+		"refused": refused,
+		"blob":    doc.Blob,
+		"blobs":   blobs,
+	}))
+}
+"#,
+    )
+    .expect("writes the driver");
+
+    let program = build_go(&root, "check");
+    let produced = run_go(&program, &[&DOC.replace('\n', "")]);
+    holds_the_doc("Go", &produced["doc"]);
+
+    // Its base64 is the standard library's, so it is checked against someone
+    // else's. The empty one comes last, because the driver builds the others
+    // from `0..=n`.
+    use base64::Engine as _;
+    let mut want: Vec<String> = (1..=7u8)
+        .map(|n| {
+            let bytes: Vec<u8> = (0..=n)
+                .map(|i| i.wrapping_mul(37).wrapping_add(250))
+                .collect();
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        })
+        .collect();
+    want.push(String::new());
+    assert_eq!(
+        produced["lengths"],
+        serde_json::json!(want),
+        "the bytes were written some other way than standard, padded base64"
+    );
+    assert_eq!(
+        produced["refused"],
+        serde_json::json!([true, true, true, true, true]),
+        "text that is not base64 should be refused"
+    );
+    assert_eq!(
+        produced["blob"],
+        serde_json::json!("AQID"),
+        "bytes are base64 text"
+    );
+    assert_eq!(produced["blobs"], serde_json::json!([0, 1, 2]));
+
+    let source = std::fs::read_to_string(root.join("carried/carried.go")).expect("reads");
+    for expected in [
+        "map[int64]string",
+        "map[string]int64",
+        "[]byte `json:\"blob\"`",
+        "[][]byte `json:\"blobs\"`",
+        "*[]byte `json:\"maybe,omitempty\"`",
+        "map[int64][]byte",
+    ] {
+        assert!(
+            source.contains(expected),
+            "missing `{expected}` in:\n{source}"
+        );
+    }
+}
+
+#[test]
+fn a_value_cast_as_go_compiles_and_means_the_value_it_was_cast_from() {
+    if !have_go() {
+        eprintln!("no go of 1.24 or later on this machine; skipping");
+        return;
+    }
+
+    // Both universes in one workspace, so that one program can hold a literal
+    // of each.
+    let mut universes = Vec::new();
+    for text in [UNIVERSE, CARRIED_UNIVERSE] {
+        let parsed: serde_json::Value = serde_json::from_str(text).expect("valid JSON");
+        universes.extend(parsed["universes"].as_array().cloned().expect("universes"));
+    }
+    let ws = check_workspace(
+        Workspace::from_json(&serde_json::json!({ "universes": universes }).to_string())
+            .expect("reads"),
+    )
+    .expect("checks");
+
+    // A circle with the optional there, an inherited optional that is, a struct
+    // with an `any` holding a record, an enum with and without a payload, a
+    // union of names, and a document of maps and bytes.
+    let cases: [(&str, &str); 7] = [
+        (
+            "demo::Circle",
+            r#"{"id":"c-1","kind":"circle","radius":2.5,"centre":[1.5,-0.5],
+                "tags":["round","say \"hi\" é"],"note":"hi"}"#,
+        ),
+        ("demo::Pin", r#"{"at":-5,"before":3,"label":"x"}"#),
+        (
+            "demo::Loose",
+            r#"{"at":5,"when":7,"extra":{"a":[1,2.5,null,"s"]},"nothing":null}"#,
+        ),
+        ("demo::Size", r#"{"$tag":"large","value":21}"#),
+        ("demo::Size", r#"{"$tag":"small"}"#),
+        ("demo::Colour", r#""blue""#),
+        (
+            "carried::Doc",
+            r#"{"by_number":{"1":"one","20":"twenty"},"by_name":{"a":1},"blob":"AQID",
+                "blobs":["","AQ=="],"maybe":"AAEC","labels":{"7":"/w=="}}"#,
+        ),
+    ];
+
+    let how = unitype_codegen::constructors("go").expect("has constructors");
+    let profile = unitype_core::lang::profile("go").expect("ships");
+    let mut items = Vec::new();
+    let mut expected = Vec::new();
+    for (qualified, data) in cases {
+        let name: unitype_core::QualifiedName = qualified.parse().expect("a name");
+        let ty = Type::Ref(TypeRef::qualified(name.universe.clone(), name.name.clone()));
+        let value = ws.read_json(data, &ty).expect("a real value");
+        let literal = unitype_codegen::literal::typed(&ws, &profile, &how, &value, &ty);
+        items.push(format!("\t\t{literal},"));
+        expected.push(ws.write_json(&value, &ty).expect("writes"));
+    }
+
+    let dir = scratch("go_cast");
+    let root = emit_go(&ws, &dir);
+    std::fs::create_dir_all(root.join("check")).expect("makes the directory");
+    std::fs::write(
+        root.join("check/main.go"),
+        format!(
+            r#"package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+
+	"unitype"
+	"unitype/carried"
+	"unitype/demo"
+)
+
+var _ = unitype.Some[int64]
+var _ carried.Doc
+var _ demo.Circle
+
+func main() {{
+	for _, value := range []any{{
+{}
+	}} {{
+		text, err := json.Marshal(value)
+		if err != nil {{
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}}
+		fmt.Println(string(text))
+	}}
+}}
+"#,
+            items.join("\n")
+        ),
+    )
+    .expect("writes the driver");
+
+    let built = Command::new("go")
+        .args(["build", "-o", "check.bin", "./check"])
+        .env("GOTOOLCHAIN", "local")
+        .current_dir(&root)
+        .output()
+        .expect("runs go");
+    assert!(
+        built.status.success(),
+        "a literal written for Go did not compile:\n{}\n{}",
+        String::from_utf8_lossy(&built.stderr),
+        std::fs::read_to_string(root.join("check/main.go")).unwrap_or_default()
+    );
+    let output = Command::new(root.join("check.bin")).output().expect("runs");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let written = String::from_utf8(output.stdout).expect("text");
+    let produced: Vec<&str> = written.lines().collect();
+    assert_eq!(produced.len(), expected.len(), "{written}");
+    for ((got, want), (qualified, _)) in produced.iter().zip(&expected).zip(cases) {
+        assert_eq!(
+            normalize(got),
+            normalize(want),
+            "the literal written for {qualified} means some other value"
+        );
+    }
+}
+
+/// Every form a body has that the first universe does not use: mapping through a
+/// list, an optional and a future; folds inside folds that reuse a name; the
+/// operations on floats and strings; a call into another universe, and a record
+/// and an enum built from it; and a generic enum taken apart, and a generic pair
+/// turned round.
+const BODIES_UNIVERSE: &str = r#"{"universes":[
+  {"name":"other","types":[
+    {"k":"struct","name":"Crate","fields":[{"name":"count","ty":"i64"}]}],
+   "functions":[
+    {"name":"bump","params":[{"name":"x","ty":"i64"}],"ret":"i64",
+     "body":{"k":"prim","op":"add","args":[{"k":"var","name":"x"},{"k":"lit","value":1}]}}]},
+  {"name":"bodies","types":[
+    {"k":"enum","name":"Outcome","params":[{"name":"T"},{"name":"E"}],"variants":[
+        {"name":"Ok","payload":{"k":"param","name":"T"}},
+        {"name":"Err","payload":{"k":"param","name":"E"}},
+        {"name":"Pending"}]}],
+   "functions":[
+    {"name":"doubled","params":[{"name":"xs","ty":"[i64]"}],"ret":"[i64]",
+     "body":{"k":"map_through","functor":"list","value":{"k":"var","name":"xs"},"var":"x",
+             "body":{"k":"prim","op":"mul","args":[{"k":"var","name":"x"},{"k":"lit","value":2}]}}},
+    {"name":"maybe_double","params":[{"name":"n","ty":"i64?"}],"ret":"i64?",
+     "body":{"k":"map_through","functor":"optional","value":{"k":"var","name":"n"},"var":"x",
+             "body":{"k":"prim","op":"mul","args":[{"k":"var","name":"x"},{"k":"lit","value":2}]}}},
+    {"name":"later_double","params":[{"name":"n","ty":{"k":"future","of":"i64"}}],
+     "ret":{"k":"future","of":"i64"},
+     "body":{"k":"map_through","functor":"future","value":{"k":"var","name":"n"},"var":"x",
+             "body":{"k":"prim","op":"mul","args":[{"k":"var","name":"x"},{"k":"lit","value":2}]}}},
+    {"name":"difference","params":[{"name":"a","ty":"i64"},{"name":"b","ty":"i64"}],"ret":"i64",
+     "body":{"k":"prim","op":"neg","args":[{"k":"prim","op":"sub","args":[
+        {"k":"var","name":"a"},{"k":"var","name":"b"}]}]}},
+    {"name":"scaled","params":[{"name":"w","ty":"f64"},{"name":"h","ty":"f64"}],"ret":"f64",
+     "body":{"k":"prim","op":"add","args":[
+        {"k":"prim","op":"mul","args":[{"k":"var","name":"w"},{"k":"var","name":"h"}]},
+        {"k":"prim","op":"neg","args":[{"k":"lit","value":0.5}]}]}},
+    {"name":"before","params":[{"name":"a","ty":"str"},{"name":"b","ty":"str"}],"ret":"bool",
+     "body":{"k":"prim","op":"lt","args":[{"k":"var","name":"a"},{"k":"var","name":"b"}]}},
+    {"name":"same","params":[{"name":"xs","ty":"[i64]"},{"name":"ys","ty":"[i64]"}],"ret":"bool",
+     "body":{"k":"prim","op":"eq","args":[{"k":"var","name":"xs"},{"k":"var","name":"ys"}]}},
+    {"name":"count","params":[{"name":"xs","ty":"[str]"}],"ret":"i64",
+     "body":{"k":"prim","op":"len","args":[{"k":"var","name":"xs"}]}},
+    {"name":"grand_total","params":[{"name":"rows","ty":"[[i64]]"}],"ret":"i64",
+     "body":{"k":"fold","list":{"k":"var","name":"rows"},"init":{"k":"lit","value":0},
+             "acc":"t","item":"row",
+             "body":{"k":"prim","op":"add","args":[
+                {"k":"var","name":"t"},
+                {"k":"fold","list":{"k":"var","name":"row"},"init":{"k":"lit","value":0},
+                 "acc":"t","item":"x",
+                 "body":{"k":"prim","op":"add","args":[{"k":"var","name":"t"},{"k":"var","name":"x"}]}}]}}},
+    {"name":"shadowed","params":[{"name":"x","ty":"i64"}],"ret":"i64",
+     "body":{"k":"let","name":"x","value":{"k":"prim","op":"add","args":[
+                {"k":"var","name":"x"},{"k":"lit","value":10}]},
+             "body":{"k":"prim","op":"mul","args":[{"k":"var","name":"x"},{"k":"var","name":"x"}]}}},
+    {"name":"turned","params_decl":[{"name":"A"},{"name":"B"}],
+     "params":[{"name":"a","ty":{"k":"param","name":"A"}},{"name":"b","ty":{"k":"param","name":"B"}}],
+     "ret":{"k":"tuple","items":[{"k":"param","name":"B"},{"k":"param","name":"A"}]},
+     "body":{"k":"make_tuple","items":[{"k":"var","name":"b"},{"k":"var","name":"a"}]}},
+    {"name":"unwrap_or","params":[
+        {"name":"o","ty":{"k":"ref","name":"Outcome","args":["i64","str"]}},
+        {"name":"d","ty":"i64"}],"ret":"i64",
+     "body":{"k":"match","ty":{"name":"Outcome","args":["i64","str"]},"value":{"k":"var","name":"o"},"arms":[
+        {"tag":"Ok","var":"n","body":{"k":"var","name":"n"}},
+        {"tag":"Err","var":"e","body":{"k":"var","name":"d"}},
+        {"tag":"Pending","body":{"k":"var","name":"d"}}]}},
+    {"name":"blob","params":[],"ret":"bytes","body":{"k":"lit","value":{"$bytes":"AQI="}}},
+    {"name":"table","params":[],"ret":{"k":"map","key":"str","value":"i64"},
+     "body":{"k":"lit","value":{"$map":[["a",1],["b",2]]}}},
+    {"name":"crated","params":[{"name":"x","ty":"i64"}],"ret":{"k":"ref","universe":"other","name":"Crate"},
+     "body":{"k":"make_record","ty":{"universe":"other","name":"Crate"},"fields":[
+        {"name":"count","value":{"k":"call","sig":"other::bump","args":[{"k":"var","name":"x"}]}}]}}]}]}"#;
+
+/// What the bodies above answer, asked the same questions by the driver below.
+const BODIES_ANSWERS: &str = r#"{
+    "doubled":[2,4,6],"doubled_none":[],
+    "maybe_double":8,"maybe_double_none":null,"later_double":14,
+    "difference":3,"scaled":5.5,"before":true,"not_before":false,
+    "same":true,"same_empty":true,"not_same":false,"count":3,
+    "grand_total":21,"shadowed":121,"turned":["a",1],
+    "unwrap_ok":9,"unwrap_pending":7,
+    "blob":"AQI=","table":{"a":1,"b":2},"crated":{"count":6}}"#;
+
+#[test]
+fn the_generated_go_runs_every_form_of_body() {
+    if !have_go() {
+        eprintln!("no go of 1.24 or later on this machine; skipping");
+        return;
+    }
+    let ws =
+        check_workspace(Workspace::from_json(BODIES_UNIVERSE).expect("reads")).expect("checks");
+    let dir = scratch("go_bodies");
+    let root = emit_go(&ws, &dir);
+    std::fs::create_dir_all(root.join("check")).expect("makes the directory");
+    std::fs::write(
+        root.join("check/main.go"),
+        r#"package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+
+	"unitype"
+	"unitype/bodies"
+)
+
+func main() {
+	var nothing *int64
+	out := map[string]any{
+		"doubled":           bodies.Doubled([]int64{1, 2, 3}),
+		"doubled_none":      bodies.Doubled(nil),
+		"maybe_double":      bodies.MaybeDouble(unitype.Some[int64](4)),
+		"maybe_double_none": bodies.MaybeDouble(nothing),
+		"later_double":      bodies.LaterDouble(7),
+		"difference":        bodies.Difference(2, 5),
+		"scaled":            bodies.Scaled(2, 3),
+		"before":            bodies.Before("a", "b"),
+		"not_before":        bodies.Before("b", "a"),
+		"same":              bodies.Same([]int64{1, 2}, []int64{1, 2}),
+		"same_empty":        bodies.Same(nil, []int64{}),
+		"not_same":          bodies.Same([]int64{1}, []int64{2}),
+		"count":             bodies.Count([]string{"a", "b", "c"}),
+		"grand_total":       bodies.GrandTotal([][]int64{{1, 2}, {3}, {4, 5, 6}, {}}),
+		"shadowed":          bodies.Shadowed(1),
+		"turned":            bodies.Turned(1, "a"),
+		"unwrap_ok":         bodies.UnwrapOr(bodies.OutcomeOk[int64, string](9), 7),
+		"unwrap_pending":    bodies.UnwrapOr(bodies.OutcomePending[int64, string](), 7),
+		"blob":              bodies.Blob(),
+		"table":             bodies.Table(),
+		"crated":            bodies.Crated(5),
+	}
+	if err := json.NewEncoder(os.Stdout).Encode(out); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+"#,
+    )
+    .expect("writes the driver");
+
+    let program = build_go(&root, "check");
+    let produced = run_go(&program, &[]);
+    assert_eq!(
+        normalize(&produced.to_string()),
+        normalize(BODIES_ANSWERS),
+        "the bodies, as Go, answered differently"
+    );
+}
+
+/// Shapes nested in each other, and one that contains itself: an enum in a list,
+/// in a map's list, an optional, and a tuple beside something absent, and an enum
+/// whose payload is a struct that holds the enum.
+const NESTED_UNIVERSE: &str = r#"{"universes":[{"name":"nested","types":[
+    {"k":"alias","name":"Colour","target":{"k":"union","members":[
+        {"k":"literal","value":{"str":"red"}},
+        {"k":"literal","value":{"str":"blue"}}]}},
+    {"k":"enum","name":"Size","variants":[
+        {"name":"small"},
+        {"name":"large","payload":"i64"},
+        {"name":"custom","payload":"Item?"}]},
+    {"k":"struct","name":"Item","fields":[
+        {"name":"name","ty":"str"},
+        {"name":"size","ty":"Size"},
+        {"name":"tags","ty":"map<str, [i64]>"},
+        {"name":"history","ty":"[Size]"},
+        {"name":"maybe","ty":"Size?"},
+        {"name":"pair","ty":{"k":"tuple","items":["Size","str?"]}},
+        {"name":"colour","ty":"Colour"}]}]}]}"#;
+
+const ITEM: &str = r#"{"name":"a",
+    "size":{"$tag":"custom","value":{"name":"b","size":{"$tag":"small"},"tags":{},
+        "history":[],"pair":[{"$tag":"large","value":3},null],"colour":"red"}},
+    "tags":{"x":[1,2],"y":[]},
+    "history":[{"$tag":"small"},{"$tag":"large","value":-1},{"$tag":"custom"}],
+    "maybe":{"$tag":"large","value":7},
+    "pair":[{"$tag":"small"},"z"],"colour":"blue"}"#;
+
+#[test]
+fn generated_go_round_trips_shapes_nested_in_each_other() {
+    if !have_go() {
+        eprintln!("no go of 1.24 or later on this machine; skipping");
+        return;
+    }
+    let ws =
+        check_workspace(Workspace::from_json(NESTED_UNIVERSE).expect("reads")).expect("checks");
+    let item = Type::Ref(TypeRef::qualified(
+        Ident::new("nested").unwrap(),
+        Ident::new("Item").unwrap(),
+    ));
+    let canonical = ws
+        .write_json(&ws.read_json(ITEM, &item).expect("a real Item"), &item)
+        .expect("writes");
+
+    let dir = scratch("go_nested");
+    let root = emit_go(&ws, &dir);
+    std::fs::create_dir_all(root.join("check")).expect("makes the directory");
+    std::fs::write(
+        root.join("check/main.go"),
+        r#"package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+
+	"unitype/nested"
+)
+
+func main() {
+	var item nested.Item
+	if err := json.Unmarshal([]byte(os.Args[1]), &item); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	// What a mistake looks like: a variant that is not one, a colour that is
+	// not one, and an object that lacks what it has to have.
+	var size nested.Size
+	var colour nested.Colour
+	var lacking nested.Item
+	refused := []bool{
+		json.Unmarshal([]byte(`{"$tag":"huge"}`), &size) != nil,
+		json.Unmarshal([]byte(`"green"`), &colour) != nil,
+		json.Unmarshal([]byte(`{"name":"a"}`), &lacking) != nil,
+	}
+	if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"item": item, "refused": refused}); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+"#,
+    )
+    .expect("writes the driver");
+
+    let program = build_go(&root, "check");
+    let produced = run_go(&program, &[&ITEM.replace('\n', "")]);
+    assert_eq!(
+        normalize(&produced["item"].to_string()),
+        normalize(&canonical),
+        "the generated Go read and wrote a different shape than unitype says the value has"
+    );
+    assert_eq!(
+        produced["refused"],
+        serde_json::json!([true, true, true]),
+        "what is not one of the variants, one of the names, or whole, should be refused"
+    );
 }

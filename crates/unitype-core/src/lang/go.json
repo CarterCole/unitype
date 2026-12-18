@@ -1,0 +1,73 @@
+{
+  "language": "go",
+  "doc": "Go's builtin types, and how the symbolic types are spelled in them.",
+  "scalars": {
+    "never": "unitype.Never",
+    "any": "unitype.Json",
+    "unit": "unitype.Unit",
+    "bool": "bool",
+    "i32": "int32",
+    "i64": "int64",
+    "f64": "float64",
+    "string": "string",
+    "bytes": "[]byte"
+  },
+  "constructors": {
+    "apply": "{}[{}]",
+    "list": "[]{}",
+    "optional": "*{}",
+    "map": "map[{}]{}",
+    "future": "{}"
+  },
+  "notes": {
+    "map": "Keyed by text or integers, as a JSON object is.",
+    "bytes": "Base64 text on the wire.",
+    "any": "Held as the JSON that says it, since Go has no dynamic type that keeps an integer an integer.",
+    "future": "Go waits by blocking, so a value that arrives later is spelled as the value.",
+    "tuple": "A `unitype.TupleN`, which is an array on the wire."
+  },
+  "reserved": [
+    "break", "case", "chan", "const", "continue", "default", "defer", "else",
+    "fallthrough", "for", "func", "go", "goto", "if", "import", "interface",
+    "map", "package", "range", "return", "select", "struct", "switch", "type",
+    "var",
+    "any", "append", "bool", "byte", "cap", "clear", "close", "comparable",
+    "complex", "complex64", "complex128", "copy", "delete", "error", "false",
+    "float32", "float64", "imag", "int", "int8", "int16", "int32", "int64",
+    "iota", "len", "make", "max", "min", "new", "nil", "panic", "print",
+    "println", "real", "recover", "rune", "string", "true", "uint", "uint8",
+    "uint16", "uint32", "uint64", "uintptr",
+    "json", "fmt", "unitype"
+  ],
+  "escape": "{}_",
+  "types": [
+    {
+      "k": "alias",
+      "name": "uint64",
+      "doc": "An unsigned 64-bit integer. Travels as text, because half its range is outside i64 and JSON numbers cannot be trusted with the rest.",
+      "target": "string",
+      "meta": { "native": "uint64", "lossy_into": "i64" }
+    },
+    {
+      "k": "alias",
+      "name": "float32",
+      "doc": "A 32-bit float. Widening to f64 loses nothing; narrowing back does.",
+      "target": "f64",
+      "meta": { "native": "float32" }
+    },
+    {
+      "k": "alias",
+      "name": "rune",
+      "doc": "A single Unicode code point, which travels as a one-character string.",
+      "target": "string",
+      "meta": { "native": "rune" }
+    },
+    {
+      "k": "alias",
+      "name": "int",
+      "doc": "An integer as wide as the machine's word, which is 64 bits wherever this is run. Travels as an i64.",
+      "target": "i64",
+      "meta": { "native": "int" }
+    }
+  ]
+}

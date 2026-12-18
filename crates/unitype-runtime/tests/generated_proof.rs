@@ -12,7 +12,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use unitype_codegen::{Backend, GenOptions, haskell, python, typescript};
+use unitype_codegen::{Backend, GenOptions, go, haskell, python, typescript};
 use unitype_core::check::{CheckedWorkspace, check_workspace};
 use unitype_core::value::Value;
 use unitype_core::{BigO, ImplProfile, QualifiedName, Workspace};
@@ -545,4 +545,356 @@ main = unitypeMain [("tally", proves wrong)]
             .is_err_and(|e| e.to_string().contains("not a")),
         "{failed:?}"
     );
+}
+
+/// Whether this Go reads the generated module, which asks for 1.24.
+fn have_go() -> bool {
+    let Ok(output) = std::process::Command::new("go").arg("version").output() else {
+        return false;
+    };
+    String::from_utf8_lossy(&output.stdout)
+        .split_whitespace()
+        .find_map(|word| word.strip_prefix("go1."))
+        .and_then(|rest| rest.split('.').next())
+        .and_then(|minor| minor.parse::<u32>().ok())
+        .is_some_and(|minor| minor >= 24)
+}
+
+/// Builds a Go proof that sits in the generated module.
+///
+/// Built once and run as a program, which is how a Go proof is meant to be
+/// reached: `go run` for every call would look for what changed each time.
+fn compile_go(dir: &Path) {
+    let built = std::process::Command::new("go")
+        .args(["build", "-o", "proof.bin", "./proof"])
+        .env("GOTOOLCHAIN", "local")
+        .current_dir(dir)
+        .output()
+        .expect("runs go");
+    assert!(
+        built.status.success(),
+        "the proof did not build:\n{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+}
+
+/// Writes the generated Go out, plus a program that uses its harness.
+fn generated_go_module(name: &str) -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("makes a directory");
+
+    for file in go::Go
+        .generate(&workspace(), &GenOptions::default())
+        .expect("generates")
+    {
+        // Go keeps a package to a directory, and the module is `go/`.
+        let relative = file.path.strip_prefix("go").expect("under go/");
+        let at = dir.join(relative);
+        std::fs::create_dir_all(at.parent().expect("a parent")).expect("makes the directory");
+        std::fs::write(at, file.contents).expect("writes");
+    }
+
+    // The only thing written by hand: the proof itself, and the line saying
+    // which proposition it proves. Written against the generated `Tally` so
+    // that the declaration is loaded rather than merely present.
+    std::fs::create_dir_all(dir.join("proof")).expect("makes the directory");
+    std::fs::write(
+        dir.join("proof/main.go"),
+        r#"package main
+
+import (
+	"sort"
+
+	"unitype"
+	"unitype/demo"
+)
+
+func tally(words []string) demo.Tally {
+	seen := map[string]bool{}
+	for _, word := range words {
+		seen[word] = true
+	}
+	list := []string{}
+	for word := range seen {
+		list = append(list, word)
+	}
+	sort.Strings(list)
+	return demo.Tally{Total: int64(len(words)), Seen: list}
+}
+
+func main() {
+	unitype.Main(unitype.Proofs{"tally": unitype.Proves(tally)})
+}
+"#,
+    )
+    .expect("writes the proof");
+    compile_go(&dir);
+    dir
+}
+
+/// A dispatcher pointed at the compiled Go proof, kept alive or not.
+fn go_dispatcher(dir: &Path, persistent: bool) -> Dispatcher {
+    let program = dir.join("proof.bin");
+    dispatcher_for(
+        Environment::subprocess("go", "go", program.to_str().expect("a path"), &[]),
+        dir,
+        persistent,
+    )
+}
+
+#[tokio::test]
+async fn the_generated_go_harness_is_reachable_as_a_proof_too() {
+    if !have_go() {
+        eprintln!("no go of 1.24 or later on this machine; skipping");
+        return;
+    }
+
+    let dir = generated_go_module("generated_go_oneshot");
+    let answer = go_dispatcher(&dir, false)
+        .call(
+            &"demo::tally".parse().unwrap(),
+            vec![words(&["a", "b", "a"])],
+            &Policy::Default,
+        )
+        .await
+        .expect("answers");
+
+    // Checked against the signature on the way back, so this really is a Tally
+    // rather than something Tally-shaped.
+    assert_eq!(answer.value.get("total"), Some(&Value::Int(3)));
+    assert_eq!(
+        answer.value.get("seen"),
+        Some(&words(&["a", "b"])),
+        "{:?}",
+        answer.value
+    );
+}
+
+#[tokio::test]
+async fn the_generated_go_harness_serves_a_worker_without_changing() {
+    if !have_go() {
+        return;
+    }
+
+    let dir = generated_go_module("generated_go_worker");
+    let dispatcher = go_dispatcher(&dir, true);
+
+    for (input, total) in [(&["a"][..], 1), (&["a", "b"][..], 2), (&["é", "é"][..], 2)] {
+        let answer = dispatcher
+            .call(
+                &"demo::tally".parse().unwrap(),
+                vec![words(input)],
+                &Policy::Default,
+            )
+            .await
+            .expect("answers");
+        assert_eq!(answer.value.get("total"), Some(&Value::Int(total)));
+    }
+
+    assert_eq!(
+        dispatcher.workers().running().await,
+        1,
+        "three calls, one process"
+    );
+}
+
+#[tokio::test]
+async fn a_go_proof_that_panics_is_reported_as_failing_not_as_a_broken_environment() {
+    if !have_go() {
+        return;
+    }
+
+    let dir = generated_go_module("generated_go_panics");
+    std::fs::write(
+        dir.join("proof/main.go"),
+        r#"package main
+
+import (
+	"unitype"
+	"unitype/demo"
+)
+
+func tally(words []string) demo.Tally {
+	panic("the tally went wrong")
+}
+
+func main() {
+	unitype.Main(unitype.Proofs{"tally": unitype.Proves(tally)})
+}
+"#,
+    )
+    .expect("writes");
+    compile_go(&dir);
+
+    let failed = go_dispatcher(&dir, true)
+        .call(
+            &"demo::tally".parse().unwrap(),
+            vec![words(&["a"])],
+            &Policy::Default,
+        )
+        .await;
+
+    assert!(
+        failed
+            .as_ref()
+            .is_err_and(|e| e.to_string().contains("the tally went wrong")),
+        "{failed:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_go_proof_that_finds_nothing_answers_with_an_empty_list_not_null() {
+    if !have_go() {
+        return;
+    }
+
+    // `append` starts from nil, so a proof that keeps nothing holds a nil
+    // slice, which `encoding/json` would write as null.
+    let dir = generated_go_module("generated_go_nothing");
+    std::fs::write(
+        dir.join("proof/main.go"),
+        r#"package main
+
+import (
+	"unitype"
+	"unitype/demo"
+)
+
+func tally(words []string) demo.Tally {
+	var seen []string
+	for _, word := range words {
+		if word != "" {
+			seen = append(seen, word)
+		}
+	}
+	return demo.Tally{Total: int64(len(seen)), Seen: seen}
+}
+
+func main() {
+	unitype.Main(unitype.Proofs{"tally": unitype.Proves(tally)})
+}
+"#,
+    )
+    .expect("writes");
+    compile_go(&dir);
+
+    let answer = go_dispatcher(&dir, false)
+        .call(
+            &"demo::tally".parse().unwrap(),
+            vec![words(&[""])],
+            &Policy::Default,
+        )
+        .await
+        .expect("answers");
+    assert_eq!(answer.value.get("total"), Some(&Value::Int(0)));
+    assert_eq!(
+        answer.value.get("seen"),
+        Some(&words(&[])),
+        "{:?}",
+        answer.value
+    );
+}
+
+#[tokio::test]
+async fn a_generated_go_proof_is_held_to_the_signature_like_any_other() {
+    if !have_go() {
+        return;
+    }
+
+    let dir = generated_go_module("generated_go_wrong");
+    // Replace the proof with one that returns the wrong shape. The generated
+    // struct would have stopped this; going around it by answering with raw
+    // JSON should not get past the boundary check.
+    std::fs::write(
+        dir.join("proof/main.go"),
+        r#"package main
+
+import "unitype"
+
+func wrong(words []string) unitype.Json {
+	return unitype.Json(`{"total":"not a number"}`)
+}
+
+func main() {
+	unitype.Main(unitype.Proofs{"tally": unitype.Proves(wrong)})
+}
+"#,
+    )
+    .expect("writes");
+    compile_go(&dir);
+
+    let failed = go_dispatcher(&dir, false)
+        .call(
+            &"demo::tally".parse().unwrap(),
+            vec![words(&["a"])],
+            &Policy::Default,
+        )
+        .await;
+
+    assert!(
+        failed
+            .as_ref()
+            .is_err_and(|e| e.to_string().contains("not a")),
+        "{failed:?}"
+    );
+}
+
+#[test]
+fn the_go_harness_refuses_what_it_does_not_understand_and_keeps_answering() {
+    use std::io::Write as _;
+
+    if !have_go() {
+        return;
+    }
+    let dir = generated_go_module("generated_go_refuses");
+
+    // One stream, several messages, a mistake in most of them: each gets an
+    // answer on a line of its own, and none of them ends the process.
+    let requests = [
+        r#"{"unitype": "2", "kind": "invoke", "entry": "tally", "args": [[]]}"#,
+        r#"{"unitype": "1", "kind": "ping"}"#,
+        r#"{"unitype": "1", "kind": "invoke", "entry": "nothing", "args": []}"#,
+        "this is not a message",
+        r#"{"unitype": "1", "kind": "invoke", "entry": "tally", "args": []}"#,
+        r#"{"unitype": "1", "kind": "invoke", "entry": "tally", "args": [[1]]}"#,
+        r#"{"unitype": "1", "kind": "invoke", "entry": "tally", "args": [["a", "b"]]}"#,
+    ];
+    let mut child = std::process::Command::new(dir.join("proof.bin"))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("starts the proof");
+    {
+        let mut stdin = child.stdin.take().expect("a pipe");
+        for request in requests {
+            writeln!(stdin, "{request}").expect("writes");
+        }
+    }
+    let output = child.wait_with_output().expect("finishes");
+    assert!(output.status.success(), "a refusal is not a broken process");
+
+    let answers: Vec<serde_json::Value> = String::from_utf8(output.stdout)
+        .expect("text")
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("one JSON message to a line"))
+        .collect();
+    assert_eq!(answers.len(), requests.len(), "{answers:?}");
+
+    let code = |n: usize| answers[n]["error"]["code"].as_str().unwrap_or_default();
+    assert_eq!(code(0), "bad_version", "{}", answers[0]);
+    assert_eq!(code(1), "bad_kind", "{}", answers[1]);
+    assert_eq!(code(2), "no_such_entry", "{}", answers[2]);
+    assert!(
+        answers[2]["error"]["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("tally")),
+        "it says what it does prove: {}",
+        answers[2]
+    );
+    assert_eq!(code(3), "bad_request", "{}", answers[3]);
+    assert_eq!(code(4), "bad_arguments", "{}", answers[4]);
+    assert_eq!(code(5), "bad_argument", "{}", answers[5]);
+    assert_eq!(answers[6]["ok"], true, "{}", answers[6]);
+    assert_eq!(answers[6]["value"]["total"], 2, "{}", answers[6]);
 }

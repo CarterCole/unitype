@@ -28,7 +28,7 @@ use crate::ident::Ident;
 use crate::ir::{Bounds, Functor, Type, TypeDef, Universe};
 
 /// The languages this build ships profiles for.
-pub const LANGUAGES: &[&str] = &["rust", "typescript", "python", "haskell"];
+pub const LANGUAGES: &[&str] = &["rust", "typescript", "python", "haskell", "go"];
 
 /// How one target language spells things.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -131,6 +131,7 @@ pub fn profile(language: &str) -> Result<LanguageProfile, ProfileError> {
         "typescript" => include_str!("typescript.json"),
         "python" => include_str!("python.json"),
         "haskell" => include_str!("haskell.json"),
+        "go" => include_str!("go.json"),
         other => {
             return Err(ProfileError::Unknown {
                 language: other.to_string(),
@@ -506,6 +507,10 @@ mod tests {
         profile("haskell").expect("ships")
     }
 
+    fn go() -> LanguageProfile {
+        profile("go").expect("ships")
+    }
+
     fn id(s: &str) -> Ident {
         Ident::new(s).unwrap()
     }
@@ -792,22 +797,60 @@ mod tests {
     }
 
     #[test]
+    fn go_spells_the_symbolic_types_the_way_go_does() {
+        assert_eq!(go().spell(&Type::String), "string");
+        assert_eq!(go().spell(&Type::I32), "int32");
+        assert_eq!(go().spell(&Type::I64), "int64");
+        assert_eq!(go().spell(&Type::F64), "float64");
+        assert_eq!(go().spell(&Type::Bytes), "[]byte");
+        assert_eq!(go().spell(&Type::String.optional().list()), "[]*string");
+        assert_eq!(
+            go().spell(&Type::I64.optional().map_from(Type::String)),
+            "map[string]*int64"
+        );
+        let boxed = Type::Ref(crate::ir::TypeRef {
+            universe: None,
+            name: id("Box"),
+            args: vec![Type::I64.optional(), Type::String],
+        });
+        assert_eq!(go().spell(&boxed), "Box[*int64, string]");
+        assert_eq!(
+            go().spell(&Type::Bool.future()),
+            "bool",
+            "Go waits by blocking, so a value that arrives later is the value"
+        );
+        assert_eq!(go().spell(&Type::Any), "unitype.Json");
+        assert_eq!(go().spell(&Type::Unit), "unitype.Unit");
+    }
+
+    #[test]
+    fn go_escapes_the_words_that_would_shadow_what_generated_code_uses() {
+        // A parameter called `len` would shadow the builtin a body calls, and
+        // one called `json` would shadow the package the instances use.
+        assert_eq!(go().name(&id("range")), "range_");
+        assert_eq!(go().name(&id("len")), "len_");
+        assert_eq!(go().name(&id("json")), "json_");
+        assert_eq!(go().name(&id("unitype")), "unitype_");
+        assert_eq!(go().name(&id("radius")), "radius");
+    }
+
+    #[test]
     fn a_profile_can_be_written_for_a_language_this_build_does_not_ship() {
         let profile = LanguageProfile::from_json(
-            r#"{"language":"go",
-                "scalars":{"i64":"int64","string":"string","bool":"bool"},
-                "constructors":{"list":"[]{}","map":"map[{}]{}"},
-                "reserved":["func","type","range"],
+            r#"{"language":"swift",
+                "scalars":{"i64":"Int64","string":"String","bool":"Bool"},
+                "constructors":{"list":"[{}]","map":"[{}: {}]"},
+                "reserved":["func","class","let"],
                 "escape":"{}_",
-                "types":[{"k":"alias","name":"rune","target":"str"}]}"#,
+                "types":[{"k":"alias","name":"Character","target":"str"}]}"#,
         )
         .expect("reads");
 
-        assert_eq!(profile.spell(&Type::I64.list()), "[]int64");
+        assert_eq!(profile.spell(&Type::I64.list()), "[Int64]");
         assert_eq!(
             profile.spell(&Type::String.map_from(Type::String)),
-            "map[string]string"
+            "[String: String]"
         );
-        assert_eq!(profile.name(&id("range")), "range_");
+        assert_eq!(profile.name(&id("let")), "let_");
     }
 }
