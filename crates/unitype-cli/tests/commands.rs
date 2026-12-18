@@ -287,9 +287,11 @@ fn data_that_is_not_of_the_type_says_where_and_says_so_to_a_script() {
     );
 }
 
-/// A project with a tuple and a map in it, which JSON has no words for.
-fn collections_project() -> PathBuf {
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("collections");
+/// A project with a tuple and a map in it, which JSON has no words for. Each
+/// test names a folder of its own: tests run at once, and this clears the
+/// folder before writing it.
+fn collections_project(name: &str) -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("universes")).expect("makes a directory");
     std::fs::write(dir.join("unitype.json"), r#"{"name":"collections"}"#).expect("writes");
@@ -305,7 +307,7 @@ fn collections_project() -> PathBuf {
 
 #[test]
 fn an_array_is_a_tuple_when_the_type_says_so() {
-    let dir = collections_project();
+    let dir = collections_project("collections_tuple");
 
     let pair = in_project(
         &dir,
@@ -331,7 +333,7 @@ fn an_array_is_a_tuple_when_the_type_says_so() {
 
 #[test]
 fn an_object_is_a_map_when_the_type_says_so() {
-    let dir = collections_project();
+    let dir = collections_project("collections_map");
 
     let scores = in_project(
         &dir,
