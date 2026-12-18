@@ -45,6 +45,10 @@ pub enum PathSeg {
     Key,
     /// At a signature's body.
     Body,
+    /// At one entry of a signature's effects.
+    Effect(usize),
+    /// At a signature's budget.
+    Budget,
 }
 
 impl fmt::Display for PathSeg {
@@ -65,6 +69,8 @@ impl fmt::Display for PathSeg {
             PathSeg::Elem => f.write_str("[]"),
             PathSeg::Key => f.write_str(".key"),
             PathSeg::Body => f.write_str(".body"),
+            PathSeg::Effect(i) => write!(f, ".effects[{i}]"),
+            PathSeg::Budget => f.write_str(".budget"),
         }
     }
 }
@@ -529,6 +535,63 @@ pub enum CheckErrorKind {
         have: String,
         /// The refined signature's bound.
         bound: String,
+    },
+    /// A refinement said nothing about effects where what it refines promises
+    /// which it has.
+    #[error(
+        "`{sig}` refines `{base}`, which says which effects a call has, so `{sig}` must say too"
+    )]
+    EffectsNotPromised {
+        /// The refining signature.
+        sig: QualifiedName,
+        /// What it refines.
+        base: QualifiedName,
+    },
+    /// A refinement has an effect that what it refines does not allow.
+    #[error("`{sig}` refines `{base}`, but has the effect `{effect}`, which `{base}` does not")]
+    EffectNotAllowed {
+        /// The refining signature.
+        sig: QualifiedName,
+        /// What it refines.
+        base: QualifiedName,
+        /// The effect.
+        effect: QualifiedName,
+    },
+    /// Two amounts of money that would have to be compared or added are in
+    /// different currencies.
+    #[error("`{sig}` bounds its money in {have}, but `{other}` counts it in {want}")]
+    CurrencyMismatch {
+        /// The signature being checked.
+        sig: QualifiedName,
+        /// The signature whose money it is compared with.
+        other: QualifiedName,
+        /// The checked signature's currency.
+        have: String,
+        /// The other signature's currency.
+        want: String,
+    },
+    /// A body calls something that may have an effect its signature does not
+    /// allow.
+    #[error("`{sig}` says which effects it has, but its body calls `{callee}`, {why}")]
+    BodyEffect {
+        /// The signature whose body it is.
+        sig: QualifiedName,
+        /// The signature called.
+        callee: QualifiedName,
+        /// What is wrong with the call.
+        why: String,
+    },
+    /// A body may use more of a resource than its signature allows.
+    #[error("`{sig}` bounds its {axis} at {bound}, but its body {why}")]
+    BodyOverBudget {
+        /// The signature whose body it is.
+        sig: QualifiedName,
+        /// The resource.
+        axis: &'static str,
+        /// The signature's ceiling.
+        bound: String,
+        /// How the body could go over it.
+        why: String,
     },
 }
 

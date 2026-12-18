@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""`email::contacted` and `email::verified`, proved over simulated mailboxes.
+"""`email::contacted`, `email::verified` and `email::send`, proved over simulated
+mailboxes.
 
 A receiver names the mailbox that answers for its address. An inbox delivers to
 any address and answers for the ones it owns; a bounce delivers to none. Nothing
@@ -35,5 +36,14 @@ def verified(receiver):
     return receiver["address"] in MAILBOXES[receiver["provider"]]["answers_for"]
 
 
+OUTBOX = []
+
+
+def send(to, body):
+    """Hands the message to the simulated outbox: the effect `email::Sent`, and
+    no other."""
+    OUTBOX.append({"to": to, "body": body})
+
+
 if __name__ == "__main__":
-    unitype_main({"email.contacted": contacted, "email.verified": verified})
+    unitype_main({"email.contacted": contacted, "email.verified": verified, "email.send": send})

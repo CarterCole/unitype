@@ -118,6 +118,8 @@ mod tests {
             refines: None,
             time: None,
             space: None,
+            effects: None,
+            budget: Default::default(),
             body: None,
             meta: Default::default(),
         };

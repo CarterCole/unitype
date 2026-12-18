@@ -40,6 +40,7 @@ pub mod link;
 pub mod meta;
 pub mod plan;
 pub mod reflect;
+pub mod resource;
 pub mod value;
 
 pub use canon::{TypeId, canonical_string, decl_hash, full_alias, local_hash, sig_hash};
@@ -51,4 +52,7 @@ pub use ir::{
 pub use lang::{LANGUAGES, LanguageProfile};
 pub use link::{Link, LinkKind};
 pub use meta::{BigO, ImplProfile, Metadata};
+pub use resource::{
+    Axis, Budget, Currency, Decimal, Measured, Money, Payment, Price, Rates, UnitRate, Usage,
+};
 pub use value::Value;

@@ -972,12 +972,25 @@ async function answer(proves: Record<string, Proof>, line: string): Promise<void
   }
 
   try {
-    respond({ ok: true, value: await proof(...(request.args ?? [])) });
+    const started = process.cpuUsage();
+    const value = await proof(...(request.args ?? []));
+    respond({ ok: true, value, usage: usage(started) });
   } catch (error) {
     // Reported as a failure of the proof, not of the process: exiting non-zero
     // would say the environment is broken, which it is not.
     respond({ ok: false, error: { code: "threw", message: String(error) } });
   }
+}
+
+// What the call used: its CPU time, and the peak memory of this process so far.
+// A worker that has answered before reports the peak over every call, which is
+// what it held at its largest.
+function usage(started: NodeJS.CpuUsage): { cpu_ms: number; memory_bytes: number } {
+  const spent = process.cpuUsage(started);
+  return {
+    cpu_ms: Math.round((spent.user + spent.system) / 1000),
+    memory_bytes: process.resourceUsage().maxRSS * 1024,
+  };
 }
 
 function respond(response: unknown): void {

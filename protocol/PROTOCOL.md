@@ -256,6 +256,91 @@ the free theorem for one is a later addition (§7.6).
 
 ---
 
+### 1.6 Budgets
+
+A complexity class says how cost grows, not how much one call takes: a sort
+here and a sort on a rented GPU are both `o_n_log_n`. A signature may also
+bound concrete quantities, each in a unit of its own, as its **budget**:
+
+```json
+{"name": "send", "params": [{"name": "to", "ty": "str"}, {"name": "body", "ty": "str"}],
+ "ret": "unit",
+ "budget": {"money": {"max": "0.0001", "currency": "USD"},
+            "wall_ms": {"max": 10000}}}
+```
+
+| Axis | Unit | Over a body |
+|---|---|---|
+| `cpu_ms` | milliseconds of CPU time | adds up |
+| `gpu_ms` | milliseconds of GPU time | adds up |
+| `wall_ms` | milliseconds from call to answer | adds up |
+| `memory_bytes` | peak resident memory of what runs the call | the largest |
+| `gpu_memory_bytes` | peak GPU memory | the largest |
+| `input_tokens` | tokens a language model reads, not from a cache | adds up |
+| `output_tokens` | tokens a language model writes | adds up |
+| `cache_read_tokens` | input tokens read from a prompt cache | adds up |
+| `cache_write_tokens` | input tokens written to a prompt cache | adds up |
+| `stored_bytes` | bytes the call leaves stored when it returns | adds up |
+| `sent_bytes` | bytes sent over the network from where the proof runs | adds up |
+| `received_bytes` | bytes received over the network where the proof runs | adds up |
+| `money` | an exact amount in one currency, for one call | adds up |
+| `money_monthly` | the same, paid every month after the call, for what it leaves held | adds up |
+
+Network bytes are counted from where the proof runs, so a metered connection
+prices both directions, and a store that charges for what leaves it prices
+what its client receives. `money_monthly` is what a call commits to paying for
+as long as what it leaves behind is held: storage, mostly.
+
+Each axis holds a ceiling, `{"max": n}`, and nothing else. A signature
+promises; an estimate is what a proof expects, not a promise, so `est` and any
+axis not named here are refused when the signature is read. Integer ceilings
+are non-negative integers.
+
+Money is never a float. An amount is a **decimal string**, digits with at most
+one point and at most eighteen places after it, no sign and no exponent:
+`"0.00005"`. Its canonical form has no trailing zeros, so `"0.000050"` and
+`"0.00005"` are one amount. A currency is its ISO 4217 code, three capital
+letters. A JSON number where an amount belongs is refused.
+
+A budget that bounds anything is part of the proposition's address; an empty
+one, or none, leaves the address as it was. A refinement follows the budget of
+what it refines the way it follows §1.4's bounds: each ceiling at or below the
+one it refines, a ceiling on every axis that one bounds, and money in the same
+currency.
+
+A body is held to its signature's budget by working out the most it could use.
+A call costs what the called signature's budget allows, which is all anyone
+knows about whichever proof will answer it; a callee that does not bound an
+axis leaves the body unbounded on it. Calls made in turn add up on the axes
+that add up and take the largest on the peaks. Of two arms only one runs, so
+the larger counts. A call made once for each item of a list (`map_through` a
+list, `fold`) has no bound on any axis that adds up, since nothing bounds how
+many items there are; a peak is the same however often it is reached. Money
+in two currencies cannot be added and is refused.
+
+### 1.7 Effects
+
+A signature may say what a call does besides answer, as a list of
+**effects**, each a reference to a declaration:
+
+```json
+{"name": "send", "params": [{"name": "to", "ty": "str"}, {"name": "body", "ty": "str"}],
+ "ret": "unit", "effects": ["Sent"]}
+```
+
+Absent, nothing is said, and a proof may do anything. Present, it is a promise
+that a call does nothing else, so `"effects": []` promises a call has no effects
+at all, which is a different proposition from saying nothing. Each entry must
+name a declaration, resolved as any reference is, so an effect has an address,
+belongs to a universe, and can carry data: `Sent` may be a struct naming the
+recipient. The list is a set: canonical form qualifies, sorts and deduplicates
+it, and it is part of the proposition's address when present.
+
+A refinement may have fewer effects than what it refines, never more, and must
+list them when that one does. A body has the effects of everything it calls,
+so a body whose signature lists its effects may call only signatures whose
+effects are listed and among its own.
+
 ## 2. Serialization **(frozen)**
 
 Every type and declaration is a JSON object with a `"k"` discriminator holding
@@ -744,6 +829,86 @@ means the same thing wherever it is loaded from.
 Complexity is **declared, not measured**. The dispatcher believes the claim; §7.4
 is how the claims get checked against each other.
 
+A proof's `cost` may also say what one call uses, on any of §1.6's axes, as an
+estimate and a maximum, `{"est": 2, "max": 20}`; either may be left out. Its
+`money` is the fee whoever runs it charges, with the vendor named if there is
+one. A proof also says which effects it has, by qualified name:
+
+```json
+{"id": "send.api", "proves": "mail::send", "environment": "mail_api", "entry": "send",
+ "effects": ["mail::Sent"],
+ "cost": {"time": "o_n", "space": "o_n",
+          "cpu_ms": {"est": 2, "max": 20},
+          "memory_bytes": {"est": 4000000, "max": 16000000},
+          "money": {"est": "0.00005", "max": "0.00005", "currency": "USD",
+                    "vendor": "example mail API"}}}
+```
+
+A charge may also price what a call uses, per so many units of any axis that
+adds up, as a vendor's price list does. A language model priced per million
+tokens, and a store priced per gigabyte held a month and per gigabyte sent:
+
+```json
+"money": {"currency": "USD", "vendor": "example model API",
+          "input_tokens": {"price": "3", "per": 1000000},
+          "output_tokens": {"price": "15", "per": 1000000},
+          "cache_read_tokens": {"price": "0.3", "per": 1000000}}
+
+"money": {"est": "0.000005", "max": "0.000005", "currency": "USD",
+          "stored_bytes": {"price": "0.023", "per": 1000000000, "each": "month"},
+          "received_bytes": {"price": "0.09", "per": 1000000000}}
+```
+
+`per` is 1 when left out. `"each": "month"` makes the rate a monthly one,
+counted toward `money_monthly` rather than the call. A charge with rates and
+no `est` or `max` has no flat fee. A rate on a peak (`memory_bytes`,
+`gpu_memory_bytes`), or per 0 units, is refused when the proof is registered,
+as is an estimate over its own maximum.
+
+An environment may say what using things costs there, as `rates`: machine time
+by the hour, and anything else per unit, in the same form. A rented GPU, and a
+phone on a cell plan that charges by the byte both ways:
+
+```json
+"rates": {"currency": "USD", "cpu_hour": "0.04", "gpu_hour": "1.10"}
+
+"rates": {"currency": "USD",
+          "sent_bytes": {"price": "10", "per": 1000000000},
+          "received_bytes": {"price": "10", "per": 1000000000}}
+```
+
+So the same proof costs more where the connection is metered, and a policy that
+weighs price prefers running it elsewhere. Rates that price CPU or GPU time
+both by the hour and per unit are refused.
+
+A proof's **price** for one call is its flat fee, plus each quantity it uses at
+its vendor's rates and at its environment's rates, each part rounded up to the
+eighteenth place; its monthly price is the same over the monthly rates. Its
+typical price takes each quantity's estimate, or its maximum where only that is
+given, and its most takes each maximum. A part that depends on a quantity the
+proof does not state, its most output tokens where output is priced, leaves
+that part of the price unknown, which is why a proposition priced on tokens
+should bound them. A charge and rates in different currencies cannot be added,
+and the price is refused.
+
+Dispatch does not ask a proof that:
+
+- claims more than the proposition's budget on any axis it bounds, or does not
+  say the most it uses of one, since nothing says it is within it;
+- may cost more than the proposition's `money` or `money_monthly` ceiling, is
+  priced in another currency, or does not say its price;
+- has an effect the proposition does not list, or does not say its effects
+  where the proposition does.
+
+As with §1.4, that is a refusal of the candidate, recorded with its reason, and
+another proof may answer. It is decided before whether the proof can be
+reached, since it holds wherever the proof runs. A budget's `wall_ms` is also a deadline on the call,
+held as a window's end is, and a proof that answers after it has failed. The
+`cheapest` policy orders proofs by estimated price, falling back to the maximum
+where only that is given; a proof that does not say its price comes after
+every proof that does, and one priced in another currency than the
+proposition's ceiling comes after those.
+
 At the dispatch boundary, arguments are checked against the signature's
 parameters and the result against its return type. A result that does not match
 means the proof is wrong, and an implementation **must not** be retried
@@ -779,6 +944,20 @@ child receives what its own language's JSON makes of the value, and code
 generated from the signature reads it as it is. The response value is read
 against the signature's return type, in either form, so it becomes a map, an
 enum, or a tuple where the type says so.
+
+A response MAY say what the call used, as measured by the child, on any of
+§1.6's axes but `wall_ms`, which the parent times itself: a harness its CPU time
+and memory, a proof calling a language model the tokens the model reports. A
+name that is not an axis, or a value that is not a whole number, is ignored:
+
+```json
+← {"ok": true, "value": [1, 2, 3], "usage": {"cpu_ms": 3, "memory_bytes": 18350080}}
+```
+
+`memory_bytes` is the peak of the process so far, which for a worker covers
+every call it has answered. A parent MUST accept a response without `usage`,
+and a response with it is read the same way by a parent that ignores it, so
+this changes nothing a child or a parent that predates it does.
 
 A child MUST check `unitype` and refuse a version it does not know. A child that
 reports a failure this way SHOULD still exit zero: a non-zero exit says the
@@ -900,6 +1079,13 @@ integer and the same number written as a float agree. Floats agree within
 A proof that could not be run — no interpreter on this machine — is **skipped**,
 not counted as disagreeing. An implementation reporting a failure *is* counted:
 a proof that does not answer has not proved anything.
+
+What a proof claims to use is held to what it was seen to use. Each call's wall
+time is measured, and whatever the proof reported under §7.1's `usage`; a
+measurement over a maximum the proof claims is an **overrun**, reported with
+the case and the axis. An overrun is the proof being wrong about itself, not a
+disagreement about the answer, and is reported apart from one. Money is not
+measured: a fee is the vendor's to state.
 
 ### 7.5 Code generation *(specified, in progress)*
 
@@ -1118,3 +1304,16 @@ what it describes. Adding a variant without adding it here has to fail.
   moves; a declaration over a constructor is a new encoding with an address of
   its own, and §5.4 adds the two shape nodes that describe it.
   Absent bounds leave every address as it was.
+- **Budgets and effects** — §1.6 adds `budget` to a signature: ceilings on CPU,
+  GPU and wall time, memory, GPU memory and money, with money as an exact
+  decimal string in a named currency. §1.7 adds `effects`: the declarations
+  naming what a call does besides answer, where `[]` promises none. Each enters
+  the signature's identity form under `unitype sig v1` only when present (a
+  budget only when it bounds something), so every existing address is
+  unchanged. §7 adds a proof's estimates and maxima, its effects, an
+  environment's `rates`, the refusals that follow, and the `cheapest` policy;
+  §7.1 lets a response carry `usage`; §7.4 reports overruns. The message
+  version stays `1`. The axes include language-model tokens, stored bytes and
+  network bytes each way; `money_monthly` bounds recurring cost; a vendor's
+  charge and an environment's rates may price any axis that adds up, per so
+  many units, once or every month.

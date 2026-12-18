@@ -39,7 +39,7 @@ use std::time::{Duration, Instant};
 
 use unitype_core::check::CheckedWorkspace;
 use unitype_core::ir::{FunctionSig, Type};
-use unitype_core::meta::ImplProfile;
+use unitype_core::resource::{Axis, Decimal, Payment, Price};
 use unitype_core::value::Value;
 use unitype_core::{Ident, QualifiedName};
 
@@ -48,6 +48,7 @@ use crate::error::{DispatchError, ExecError};
 use crate::implementation::{ImplId, Implementation};
 use crate::interpret::{BoxFuture, Calls, eval_signature};
 use crate::registry::{INTRINSIC_ENTRY, Registry};
+use crate::subprocess::Reply;
 
 /// How to choose among the proofs of a proposition.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -59,6 +60,11 @@ pub enum Policy {
     Fastest,
     /// The smallest memory footprint on offer.
     MinMemory,
+    /// The lowest estimated price for one call: the vendor's fee plus machine
+    /// time at the environment's rates. A proof that does not say what it
+    /// costs comes after every proof that does, and one priced in another
+    /// currency than the proposition counts money in comes after those.
+    Cheapest,
     /// This proof and no other. If it cannot run, the call fails rather than
     /// quietly becoming a different call.
     Pinned(ImplId),
@@ -100,6 +106,10 @@ pub enum Outcome {
     Unavailable(String),
     /// The policy ruled it out.
     NotPreferred,
+    /// What it claims does not fit what the proposition promises: more cost
+    /// than its bounds or budget allow, or effects it does not allow. It is
+    /// not a proof of this proposition, wherever it runs.
+    Refused(String),
     /// It ran and failed.
     Failed(String),
 }
@@ -128,13 +138,18 @@ pub struct Invocation {
     pub environment: Ident,
     /// How long it took, including reaching the environment.
     pub elapsed: Duration,
+    /// What the call used: its wall time always, and whatever else the proof
+    /// measured and reported.
+    pub measured: unitype_core::Measured,
     /// Every candidate and what became of it, so a caller can see why.
     pub considered: Vec<Considered>,
 }
 
-/// Why a proof's claimed cost is over what a proposition allows, if it is. An
-/// unnamed claim cannot be compared, so it is not allowed under any bound.
-fn over_budget(sig: &FunctionSig, claimed: &ImplProfile) -> Option<String> {
+/// Why a proof's claimed complexity is over what a proposition allows, if it
+/// is. An unnamed claim cannot be compared, so it is not allowed under any
+/// bound.
+fn over_complexity(sig: &FunctionSig, implementation: &Implementation) -> Option<String> {
+    let claimed = &implementation.cost;
     for (axis, allowed, claim) in [
         ("time", &sig.time, &claimed.time),
         ("space", &sig.space, &claimed.space),
@@ -153,6 +168,95 @@ fn over_budget(sig: &FunctionSig, claimed: &ImplProfile) -> Option<String> {
         }
     }
     None
+}
+
+/// Why a proof's claimed use of a resource is over the proposition's budget, if
+/// it is. A proof that does not say the most it uses of something the budget
+/// bounds is over it, since nothing says it is not.
+fn over_budget(
+    sig: &FunctionSig,
+    implementation: &Implementation,
+    price: &Result<Option<Price>, String>,
+) -> Option<String> {
+    for axis in Axis::ALL {
+        let Some(ceiling) = sig.budget.ceiling(axis) else {
+            continue;
+        };
+        match implementation.cost.usage.on(axis).and_then(|e| e.max) {
+            None => {
+                return Some(format!(
+                    "does not say the most {axis} it uses, and the proposition allows at most {ceiling}"
+                ));
+            }
+            Some(max) if max > ceiling => {
+                return Some(format!(
+                    "claims up to {max} {axis}, but the proposition allows at most {ceiling}"
+                ));
+            }
+            Some(_) => {}
+        }
+    }
+
+    for payment in Payment::ALL {
+        let Some(bound) = sig.budget.money_ceiling(payment) else {
+            continue;
+        };
+        let allowed = bound.money();
+        let every = match payment {
+            Payment::PerCall => "",
+            Payment::Monthly => " a month",
+        };
+        let refusal = match price {
+            Err(why) => Some(why.clone()),
+            Ok(None) => Some(format!(
+                "does not say what it costs, and the proposition allows at most {allowed}{every}"
+            )),
+            Ok(Some(price)) if price.currency != bound.currency => Some(format!(
+                "is priced in {}, but the proposition counts money in {}",
+                price.currency, bound.currency
+            )),
+            Ok(Some(price)) => match price.of(payment).1 {
+                None => Some(format!(
+                    "does not say the most it costs{every}, and the proposition allows at most {allowed}{every}"
+                )),
+                Some(max) if max > bound.max => Some(format!(
+                    "may cost up to {max} {}{every}, but the proposition allows at most {allowed}{every}",
+                    bound.currency
+                )),
+                Some(_) => None,
+            },
+        };
+        if refusal.is_some() {
+            return refusal;
+        }
+    }
+    None
+}
+
+/// Why a proof may do something the proposition does not allow, if it may.
+fn over_effects(
+    ws: &CheckedWorkspace,
+    sig: &FunctionSig,
+    implementation: &Implementation,
+) -> Option<String> {
+    let allowed = ws.effects_of(sig)?;
+    let Some(mine) = &implementation.effects else {
+        let allowed = if allowed.is_empty() {
+            "none".to_string()
+        } else {
+            allowed
+                .iter()
+                .map(|e| format!("`{e}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        return Some(format!(
+            "does not say what effects it has, and the proposition allows only {allowed}"
+        ));
+    };
+    mine.iter()
+        .find(|e| !allowed.contains(*e))
+        .map(|e| format!("has the effect `{e}`, which the proposition does not allow"))
 }
 
 /// A window's end or start as a duration. The checker refuses a negative one,
@@ -268,12 +372,18 @@ impl Dispatcher {
             return found;
         }
 
-        found.sort_by_key(|(i, _)| self.rank(i, policy));
+        let called = self.ws.sig(sig);
+        found.sort_by_key(|(i, _)| self.rank(i, called, policy));
         found
     }
 
     /// Where a proof sorts under a policy. Lower is preferred.
-    fn rank(&self, implementation: &Implementation, policy: &Policy) -> (u8, u8, u8, u8, String) {
+    fn rank(
+        &self,
+        implementation: &Implementation,
+        sig: Option<&FunctionSig>,
+        policy: &Policy,
+    ) -> (u8, (u8, Decimal), u8, u8, u8, String) {
         let overhead = self
             .registry
             .environment(&implementation.environment)
@@ -281,6 +391,7 @@ impl Dispatcher {
             .unwrap_or(u8::MAX);
         let (time, space, _) = implementation.cost_key();
         let id = implementation.id.to_string();
+        let free = (0, Decimal::ZERO);
 
         match policy {
             // Nearest to hand first. Reaching another environment costs
@@ -288,17 +399,61 @@ impl Dispatcher {
             // and for the sizes most calls actually carry, that dominates the
             // difference between one complexity class and the next. A caller
             // who knows their input is large asks for `Fastest` and means it.
-            Policy::Default => (0, overhead, time, space, id),
-            Policy::Fastest => (0, time, space, overhead, id),
-            Policy::MinMemory => (0, space, time, overhead, id),
+            Policy::Default => (0, free, overhead, time, space, id),
+            Policy::Fastest => (0, free, time, space, overhead, id),
+            Policy::MinMemory => (0, free, space, time, overhead, id),
+            Policy::Cheapest => (
+                0,
+                self.price_key(implementation, sig),
+                overhead,
+                time,
+                space,
+                id,
+            ),
             Policy::PreferEnvironment(wanted) => (
                 u8::from(&implementation.environment != wanted),
+                free,
                 time,
                 space,
                 overhead,
                 id,
             ),
-            Policy::Pinned(_) => (0, time, space, overhead, id),
+            Policy::Pinned(_) => (0, free, time, space, overhead, id),
+        }
+    }
+
+    /// What one call to a proof costs, all told: its fee, and its machine time
+    /// at the rates of the environment it runs in.
+    pub fn price(&self, implementation: &Implementation) -> Result<Option<Price>, String> {
+        let rates = self
+            .registry
+            .environment(&implementation.environment)
+            .and_then(|e| e.rates.as_ref());
+        implementation.cost.usage.price(rates)
+    }
+
+    /// Where a proof sorts by price: priced in the proposition's currency
+    /// first, by estimate; then priced in another; then not priced at all.
+    /// Where the proposition names no currency, amounts are compared as
+    /// written.
+    fn price_key(
+        &self,
+        implementation: &Implementation,
+        sig: Option<&FunctionSig>,
+    ) -> (u8, Decimal) {
+        let counted_in = sig
+            .and_then(|s| s.budget.money.as_ref())
+            .map(|m| &m.currency);
+        match self.price(implementation) {
+            Ok(Some(Price {
+                est: Some(est),
+                currency,
+                ..
+            })) => match counted_in {
+                Some(wanted) if *wanted != currency => (1, est),
+                _ => (0, est),
+            },
+            _ => (2, Decimal::ZERO),
         }
     }
 
@@ -422,25 +577,52 @@ impl Dispatcher {
             Type::Bounded { wait, .. } => *wait,
             _ => None,
         };
+        // A budget's wall time is a deadline too, whether or not the result is
+        // a future, and whichever comes first is the one that holds.
+        let wall = sig
+            .budget
+            .ceiling(Axis::WallMs)
+            .map(|ms| i64::try_from(ms).unwrap_or(i64::MAX));
+        let window_end = window.and_then(|w| w.max);
+        let deadline = match (window_end, wall) {
+            (Some(w), Some(b)) => Some(w.min(b)),
+            (w, b) => w.or(b),
+        };
 
         let mut considered = Vec::with_capacity(candidates.len());
         for (implementation, order) in candidates {
             let cost = implementation.cost.to_string();
             let environment = implementation.environment.clone();
 
-            if let Err(reason) = self.reachable(implementation) {
+            // A proof that claims more than the proposition allows, or may do
+            // what it does not allow, is not a candidate for it, whatever it
+            // would answer and wherever it runs. So this is asked before
+            // whether it can be reached: a refusal is the more useful thing
+            // to be told.
+            let price = self.price(implementation);
+            let refusal = over_complexity(sig, implementation)
+                .or_else(|| over_budget(sig, implementation, &price))
+                .or_else(|| over_effects(&self.ws, sig, implementation));
+            if let Some(reason) = refusal {
+                // Pinned to this proof, there is nothing else to try, and its
+                // being refused is the whole of the answer.
+                if let Policy::Pinned(_) = policy {
+                    return Err(DispatchError::Refused {
+                        id: implementation.id.to_string(),
+                        sig: name.clone(),
+                        reason,
+                    });
+                }
                 considered.push(Considered {
                     id: implementation.id.clone(),
                     environment,
                     cost,
-                    outcome: Outcome::Unavailable(reason),
+                    outcome: Outcome::Refused(reason),
                 });
                 continue;
             }
 
-            // A proof that claims more than the proposition allows is not a
-            // candidate for it, whatever it would answer.
-            if let Some(reason) = over_budget(sig, &implementation.cost) {
+            if let Err(reason) = self.reachable(implementation) {
                 considered.push(Considered {
                     id: implementation.id.clone(),
                     environment,
@@ -458,7 +640,7 @@ impl Dispatcher {
             // equivalent signature's parameter holds the same data as.
             let types: Vec<Type> = order.iter().map(|&i| sig.params[i].ty.clone()).collect();
             let call = self.invoke(implementation, handed, &types, &expected, policy);
-            let outcome = match window.and_then(|w| w.max) {
+            let outcome = match deadline {
                 // One millisecond past the end, since the late check below
                 // works in whole milliseconds and must have the final word.
                 Some(max) => {
@@ -469,9 +651,13 @@ impl Dispatcher {
                                 id: implementation.id.clone(),
                                 environment: environment.clone(),
                                 cost: cost.clone(),
-                                outcome: Outcome::Failed(format!(
-                                    "did not answer within {max} ms, the window's end"
-                                )),
+                                outcome: Outcome::Failed(if window_end == Some(max) {
+                                    format!("did not answer within {max} ms, the window's end")
+                                } else {
+                                    format!(
+                                        "did not answer within {max} ms, the wall time the proposition allows"
+                                    )
+                                }),
                             });
                             continue;
                         }
@@ -511,9 +697,23 @@ impl Dispatcher {
                     continue;
                 }
             }
+            if let Some(limit) = wall {
+                let ms = i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX);
+                if ms > limit {
+                    considered.push(Considered {
+                        id: implementation.id.clone(),
+                        environment: environment.clone(),
+                        cost: cost.clone(),
+                        outcome: Outcome::Failed(format!(
+                            "answered after {ms} ms, more than the {limit} ms of wall time the proposition allows"
+                        )),
+                    });
+                    continue;
+                }
+            }
 
             match outcome {
-                Ok(value) => {
+                Ok(Reply { value, usage }) => {
                     if self.options.check_result {
                         if let Err(errors) = self.ws.validate(&value, &expected) {
                             // Never a fallback. A proof that does not prove
@@ -532,11 +732,17 @@ impl Dispatcher {
                         cost,
                         outcome: Outcome::Answered,
                     });
+                    let mut measured = usage.unwrap_or_default();
+                    measured.set(
+                        Axis::WallMs,
+                        u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX),
+                    );
                     return Ok(Invocation {
                         value,
                         implementation: implementation.id.clone(),
                         environment,
                         elapsed,
+                        measured,
                         considered,
                     });
                 }
@@ -563,7 +769,7 @@ impl Dispatcher {
             skipped: considered
                 .iter()
                 .map(|c| match &c.outcome {
-                    Outcome::Unavailable(why) | Outcome::Failed(why) => {
+                    Outcome::Unavailable(why) | Outcome::Failed(why) | Outcome::Refused(why) => {
                         format!("{}: {why}", c.id)
                     }
                     other => format!("{}: {other:?}", c.id),
@@ -618,7 +824,7 @@ impl Dispatcher {
         params: &[Type],
         expected: &Type,
         policy: &Policy,
-    ) -> Result<Value, ExecError> {
+    ) -> Result<Reply, ExecError> {
         let Some(environment) = self.registry.environment(&implementation.environment) else {
             return Err(ExecError::Unreachable {
                 environment: implementation.environment.to_string(),
@@ -636,12 +842,14 @@ impl Dispatcher {
                         dispatcher: self,
                         policy,
                     };
-                    return eval_signature(&self.ws, &implementation.proves, args, &calls).await;
+                    return eval_signature(&self.ws, &implementation.proves, args, &calls)
+                        .await
+                        .map(Reply::unmeasured);
                 }
                 let Some(native) = self.registry.native(&implementation.entry) else {
                     return Err(ExecError::NotRegistered(implementation.entry.clone()));
                 };
-                native(args).await
+                native(args).await.map(Reply::unmeasured)
             }
             // An environment that asked to stay alive is answered by whatever
             // worker is already running for it, or by one started now.
@@ -1628,5 +1836,397 @@ mod tests {
             matches!(err, DispatchError::BadArgument { index: 0, .. }),
             "{err}"
         );
+    }
+}
+
+#[cfg(test)]
+mod budget_tests {
+    use super::*;
+    use unitype_core::Workspace;
+    use unitype_core::check::check_workspace;
+
+    use crate::environment::Environment;
+
+    fn q(s: &str) -> QualifiedName {
+        s.parse().unwrap()
+    }
+
+    /// `send` sends mail and nothing else, for at most 0.0001 USD a message
+    /// and 50 ms from call to answer.
+    const MAIL_WS: &str = r#"{"universes":[{"name":"mail",
+        "types":[{"k":"struct","name":"Sent","fields":[]},
+                 {"k":"struct","name":"Logged","fields":[]}],
+        "functions":[{"name":"send",
+            "params":[{"name":"to","ty":"str"},{"name":"body","ty":"str"}],
+            "ret":"unit",
+            "effects":["Sent"],
+            "budget":{"money":{"max":"0.0001","currency":"USD"},"wall_ms":{"max":50}}}]}]}"#;
+
+    /// A dispatcher over `send`, with proofs written as manifest entries. Every
+    /// proof answers at once except `slow`, which takes 200 ms. Machine time in
+    /// `rented` costs 0.36 USD an hour, which is 0.0001 a second.
+    fn mail(proofs: &[String]) -> Dispatcher {
+        let ws = Arc::new(
+            check_workspace(Workspace::from_json(MAIL_WS).expect("reads")).expect("checks"),
+        );
+        let mut registry = Registry::new();
+        registry.register_native_sync("send", |_| Ok(Value::Null));
+        registry.register_native_sync("slow", |_| {
+            std::thread::sleep(Duration::from_millis(200));
+            Ok(Value::Null)
+        });
+        let mut rented = Environment::here();
+        rented.id = Ident::new("rented").unwrap();
+        rented.rates =
+            Some(serde_json::from_str(r#"{"currency":"USD","cpu_hour":"0.36"}"#).unwrap());
+        registry.add_environment(rented).expect("new");
+        let manifest = format!(r#"{{"implementations":[{}]}}"#, proofs.join(","));
+        registry
+            .load_manifest(&manifest, std::path::Path::new("."))
+            .expect("loads");
+        Dispatcher::new(ws, Arc::new(registry))
+    }
+
+    /// A proof of `send`. `usage` is added to its cost; `effects`, when given,
+    /// is the JSON list of what it does.
+    fn proof(
+        id: &str,
+        environment: &str,
+        entry: &str,
+        usage: &str,
+        effects: Option<&str>,
+    ) -> String {
+        let effects = effects
+            .map(|e| format!(r#","effects":{e}"#))
+            .unwrap_or_default();
+        format!(
+            r#"{{"id":"{id}","proves":"mail::send","environment":"{environment}","entry":"{entry}",
+                "cost":{{"time":"o1","space":"o1"{usage}}}{effects}}}"#
+        )
+    }
+
+    const SENDS: Option<&str> = Some(r#"["mail::Sent"]"#);
+
+    fn args() -> Vec<Value> {
+        vec![Value::Str("a@example.com".into()), Value::Str("hi".into())]
+    }
+
+    /// Who answered, if anyone, and what became of every candidate.
+    fn outcome(dispatcher: &Dispatcher, policy: &Policy) -> (Option<String>, Vec<String>) {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let sig = q("mail::send");
+        match rt.block_on(dispatcher.call(&sig, args(), policy)) {
+            Ok(done) => (
+                Some(done.implementation.to_string()),
+                done.considered
+                    .iter()
+                    .map(|c| format!("{}: {:?}", c.id, c.outcome))
+                    .collect(),
+            ),
+            Err(DispatchError::NoneAvailable { skipped, .. }) => (None, skipped),
+            Err(other) => (None, vec![other.to_string()]),
+        }
+    }
+
+    const FAST: &str = r#","wall_ms":{"max":10}"#;
+
+    #[test]
+    fn a_proof_over_the_budget_or_with_other_effects_is_passed_over() {
+        let ses = r#","wall_ms":{"max":10},"money":{"est":"0.00005","max":"0.00005","currency":"USD","vendor":"Amazon SES"}"#;
+        let dear = r#","wall_ms":{"max":10},"money":{"max":"0.001","currency":"USD"}"#;
+        let free = r#","wall_ms":{"max":10},"money":{"max":"0","currency":"USD"}"#;
+        let proofs = [
+            // In name order, so each is considered before the one that answers.
+            proof("a_dear", "here", "send", dear, SENDS),
+            proof("b_silent", "here", "send", free, None),
+            proof(
+                "c_logs",
+                "here",
+                "send",
+                free,
+                Some(r#"["mail::Sent","mail::Logged"]"#),
+            ),
+            proof("d_unpriced", "here", "send", FAST, SENDS),
+            proof("e_ses", "here", "send", ses, SENDS),
+        ];
+        let (answered, said) = outcome(&mail(&proofs), &Policy::Fastest);
+        assert_eq!(answered.as_deref(), Some("e_ses"), "{said:?}");
+        let said = said.join("\n");
+        for expected in [
+            "a_dear: Refused(\"may cost up to 0.001 USD",
+            "b_silent: Refused(\"does not say what effects it has, and the proposition allows only `mail::Sent`",
+            "c_logs: Refused(\"has the effect `mail::Logged`",
+            "d_unpriced: Refused(\"does not say what it costs",
+        ] {
+            assert!(said.contains(expected), "{expected}\n---\n{said}");
+        }
+    }
+
+    #[test]
+    fn a_proof_that_will_not_say_its_most_is_over_any_ceiling() {
+        let proofs = [proof(
+            "vague",
+            "here",
+            "send",
+            r#","money":{"max":"0","currency":"USD"}"#,
+            SENDS,
+        )];
+        let (answered, said) = outcome(&mail(&proofs), &Policy::Default);
+        assert_eq!(answered, None);
+        assert!(
+            said[0].contains("does not say the most wall_ms it uses"),
+            "{said:?}"
+        );
+    }
+
+    #[test]
+    fn machine_time_is_priced_at_the_environments_rates() {
+        // 0.00008 from the vendor, here where machine time is free.
+        let vendor =
+            format!(r#"{FAST},"money":{{"est":"0.00008","max":"0.00008","currency":"USD"}}"#);
+        // 200 ms of CPU where a second costs 0.0001: at most 0.00002.
+        let rented = format!(r#"{FAST},"cpu_ms":{{"est":100,"max":200}}"#);
+        // 2 s of CPU there: at most 0.0002, over the budget.
+        let busy = format!(r#"{FAST},"cpu_ms":{{"est":100,"max":2000}}"#);
+        let proofs = [
+            proof("vendor", "here", "send", &vendor, SENDS),
+            proof("rented", "rented", "send", &rented, SENDS),
+            proof("busy", "rented", "send", &busy, SENDS),
+        ];
+        let dispatcher = mail(&proofs);
+
+        let (answered, said) = outcome(&dispatcher, &Policy::Cheapest);
+        assert_eq!(answered.as_deref(), Some("rented"), "{said:?}");
+        let busy = dispatcher
+            .registry()
+            .implementation(&ImplId::new("busy"))
+            .unwrap();
+        let price = dispatcher.price(busy).unwrap().unwrap();
+        assert_eq!(price.max.unwrap().to_string(), "0.0002");
+
+        let (answered, said) = outcome(&dispatcher, &Policy::Pinned(ImplId::new("busy")));
+        assert_eq!(answered, None);
+        assert!(said[0].contains("may cost up to 0.0002 USD"), "{said:?}");
+    }
+
+    #[test]
+    fn a_proof_that_takes_longer_than_the_wall_time_allows_has_failed() {
+        let proofs = [proof(
+            "slow",
+            "here",
+            "slow",
+            r#","wall_ms":{"max":40},"money":{"max":"0","currency":"USD"}"#,
+            SENDS,
+        )];
+        let (answered, said) = outcome(&mail(&proofs), &Policy::Default);
+        assert_eq!(answered, None);
+        assert!(
+            said[0].contains("wall time the proposition allows"),
+            "{said:?}"
+        );
+    }
+
+    #[test]
+    fn a_claim_that_contradicts_itself_is_refused_at_registration() {
+        let mut registry = Registry::new();
+        let manifest = format!(
+            r#"{{"implementations":[{}]}}"#,
+            proof(
+                "odd",
+                "here",
+                "send",
+                r#","cpu_ms":{"est":30,"max":20}"#,
+                None
+            )
+        );
+        let refused = registry
+            .load_manifest(&manifest, std::path::Path::new("."))
+            .unwrap_err();
+        assert!(
+            refused.to_string().contains("more than its own maximum"),
+            "{refused}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod pricing_tests {
+    use super::*;
+    use unitype_core::Workspace;
+    use unitype_core::check::check_workspace;
+
+    /// A language model, a store and a fetch, with their proofs and the
+    /// environments they run in, all answering at once.
+    fn dispatcher(sigs: &str, environments: &str, proofs: &str) -> Dispatcher {
+        let json = format!(r#"{{"universes":[{{"name":"p","functions":[{sigs}]}}]}}"#);
+        let ws =
+            Arc::new(check_workspace(Workspace::from_json(&json).expect("reads")).expect("checks"));
+        let mut registry = Registry::new();
+        registry.register_native_sync("answer", |_| Ok(Value::Str("ok".into())));
+        let manifest =
+            format!(r#"{{"environments":[{environments}],"implementations":[{proofs}]}}"#);
+        registry
+            .load_manifest(&manifest, std::path::Path::new("."))
+            .expect("loads");
+        Dispatcher::new(ws, Arc::new(registry))
+    }
+
+    fn here(id: &str, rates: &str) -> String {
+        format!(r#"{{"id":"{id}","language":"rust","reach":{{"k":"here"}},"rates":{rates}}}"#)
+    }
+
+    fn proof(id: &str, sig: &str, environment: &str, usage: &str) -> String {
+        format!(
+            r#"{{"id":"{id}","proves":"p::{sig}","environment":"{environment}","entry":"answer",
+                "cost":{{"time":"o_n","space":"o_n"{usage}}}}}"#
+        )
+    }
+
+    /// Who answered, and why each other candidate was passed over.
+    fn call(d: &Dispatcher, sig: &str) -> (Option<String>, String) {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let name: QualifiedName = format!("p::{sig}").parse().unwrap();
+        match rt.block_on(d.call(&name, vec![Value::Str("x".into())], &Policy::Cheapest)) {
+            Ok(done) => (
+                Some(done.implementation.to_string()),
+                done.considered
+                    .iter()
+                    .map(|c| format!("{}: {:?}", c.id, c.outcome))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ),
+            Err(DispatchError::NoneAvailable { skipped, .. }) => (None, skipped.join("\n")),
+            Err(other) => (None, other.to_string()),
+        }
+    }
+
+    /// Why a proof is refused when it is asked for by name.
+    fn refusal(d: &Dispatcher, sig: &str, id: &str) -> String {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let name: QualifiedName = format!("p::{sig}").parse().unwrap();
+        let pinned = Policy::Pinned(ImplId::new(id));
+        match rt.block_on(d.call(&name, vec![Value::Str("x".into())], &pinned)) {
+            Ok(_) => format!("{id} answered"),
+            Err(e) => e.to_string(),
+        }
+    }
+
+    #[test]
+    fn a_model_is_chosen_by_its_price_per_token() {
+        let sig = r#"{"name":"complete","params":[{"name":"prompt","ty":"str"}],"ret":"str",
+            "budget":{"output_tokens":{"max":4096},"money":{"max":"0.1","currency":"USD"}}}"#;
+        let tokens =
+            r#","input_tokens":{"est":2000,"max":20000},"output_tokens":{"est":500,"max":4096}"#;
+        let priced = |input: &str, output: &str| {
+            format!(
+                r#"{tokens},"money":{{"currency":"USD","vendor":"example model API",
+                    "input_tokens":{{"price":"{input}","per":1000000}},
+                    "output_tokens":{{"price":"{output}","per":1000000}}}}"#
+            )
+        };
+        let proofs = [
+            // 20000 × 15e-6 + 4096 × 75e-6 = 0.6072 at most: over.
+            proof("large", "complete", "here", &priced("15", "75")),
+            // 0.06 + 0.06144 = 0.12144 at most: over.
+            proof("medium", "complete", "here", &priced("3", "15")),
+            // 0.02 + 0.02048 = 0.04048 at most, 0.0045 typically.
+            proof("small", "complete", "here", &priced("1", "5")),
+            // 0.004 + 0.008192: cheaper still.
+            proof("tiny", "complete", "here", &priced("0.2", "2")),
+            // Says nothing of how long its answers run.
+            proof(
+                "rambling",
+                "complete",
+                "here",
+                r#","money":{"currency":"USD","output_tokens":{"price":"0.1","per":1000000}}"#,
+            ),
+        ]
+        .join(",");
+        let d = dispatcher(sig, "", &proofs);
+        let (answered, said) = call(&d, "complete");
+        assert_eq!(answered.as_deref(), Some("tiny"), "{said}");
+
+        for (id, why) in [
+            ("large", "may cost up to 0.6072 USD"),
+            ("medium", "may cost up to 0.12144 USD"),
+            ("rambling", "does not say the most output_tokens it uses"),
+        ] {
+            let refused = refusal(&d, "complete", id);
+            assert!(refused.contains(why), "{id}: {refused}");
+        }
+    }
+
+    #[test]
+    fn storage_is_held_to_what_it_commits_to_a_month() {
+        let sig = r#"{"name":"put","params":[{"name":"blob","ty":"str"}],"ret":"str",
+            "budget":{"money":{"max":"0.0001","currency":"USD"},
+                      "money_monthly":{"max":"0.05","currency":"USD"}}}"#;
+        let store = |id: &str, most: u64| {
+            proof(
+                id,
+                "put",
+                "here",
+                &format!(
+                    r#","stored_bytes":{{"est":1000000,"max":{most}}},
+                       "money":{{"est":"0.000005","max":"0.000005","currency":"USD",
+                                "stored_bytes":{{"price":"0.023","per":1000000000,"each":"month"}}}}"#
+                ),
+            )
+        };
+        // Up to 5 GB held is 0.115 a month; up to 1 GB is 0.023.
+        let proofs = [
+            store("whole", 5_000_000_000),
+            store("chunked", 1_000_000_000),
+        ]
+        .join(",");
+        let d = dispatcher(sig, "", &proofs);
+        let (answered, said) = call(&d, "put");
+        assert_eq!(answered.as_deref(), Some("chunked"), "{said}");
+        let refused = refusal(&d, "put", "whole");
+        assert!(
+            refused.contains(
+                "may cost up to 0.115 USD a month, but the proposition allows at most 0.05 USD a month"
+            ),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn a_metered_connection_makes_the_same_proof_cost_more_where_it_runs() {
+        let sig = r#"{"name":"fetch","params":[{"name":"url","ty":"str"}],"ret":"str",
+            "budget":{"money":{"max":"0.005","currency":"USD"}}}"#;
+        // A cell plan at 10 a gigabyte either way, and wifi that costs nothing.
+        let cell = here(
+            "phone_cell",
+            r#"{"currency":"USD","sent_bytes":{"price":"10","per":1000000000},
+                "received_bytes":{"price":"10","per":1000000000}}"#,
+        );
+        let wifi = here("phone_wifi", r#"{"currency":"USD"}"#);
+        let bytes =
+            r#","sent_bytes":{"est":500,"max":2000},"received_bytes":{"est":50000,"max":1000000}"#;
+        let proofs = [
+            // Up to 0.01002 over the cell connection: over.
+            proof("on_cell", "fetch", "phone_cell", bytes),
+            proof("on_wifi", "fetch", "phone_wifi", bytes),
+        ]
+        .join(",");
+        let d = dispatcher(sig, &[cell, wifi].join(","), &proofs);
+        let (answered, said) = call(&d, "fetch");
+        assert_eq!(answered.as_deref(), Some("on_wifi"), "{said}");
+        let refused = refusal(&d, "fetch", "on_cell");
+        assert!(refused.contains("may cost up to 0.01002 USD"), "{refused}");
+    }
+
+    #[test]
+    fn rates_that_make_no_sense_keep_an_environment_out() {
+        let mut registry = Registry::new();
+        let manifest = format!(
+            r#"{{"environments":[{}]}}"#,
+            here("odd", r#"{"currency":"USD","memory_bytes":{"price":"1"}}"#)
+        );
+        let refused = registry
+            .load_manifest(&manifest, std::path::Path::new("."))
+            .unwrap_err();
+        assert!(refused.to_string().contains("is a peak"), "{refused}");
     }
 }

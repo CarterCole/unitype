@@ -77,6 +77,26 @@ pub struct Response {
     /// What went wrong.
     #[serde(default)]
     pub error: Option<ResponseError>,
+    /// What the call used, as the child measured it. Optional: a child that
+    /// does not measure says nothing, and nothing is assumed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<unitype_core::Measured>,
+}
+
+/// A proof's answer, with what it said the call used.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reply {
+    /// The answer.
+    pub value: Value,
+    /// What the proof measured, if it measured anything.
+    pub usage: Option<unitype_core::Measured>,
+}
+
+impl Reply {
+    /// An answer nothing was measured for.
+    pub fn unmeasured(value: Value) -> Self {
+        Reply { value, usage: None }
+    }
 }
 
 /// Keeps a `value` that is written as `null`, which serde would otherwise read
@@ -107,7 +127,7 @@ pub async fn invoke(
     args: Vec<Value>,
     params: &[Type],
     expected: &Type,
-) -> Result<Value, ExecError> {
+) -> Result<Reply, ExecError> {
     let Reach::Subprocess {
         command,
         args: argv,
@@ -232,7 +252,7 @@ pub(crate) fn read_answer(
     implementation: &Implementation,
     text: &str,
     expected: &Type,
-) -> Result<Value, ExecError> {
+) -> Result<Reply, ExecError> {
     read_answer_with(ws, implementation, text, expected, "")
 }
 
@@ -244,7 +264,7 @@ fn read_answer_with(
     text: &str,
     expected: &Type,
     context: &str,
-) -> Result<Value, ExecError> {
+) -> Result<Reply, ExecError> {
     let response: Response = serde_json::from_str(text).map_err(|source| ExecError::Protocol {
         id: implementation.id.to_string(),
         detail: format!("could not read the response: {source}{context}"),
@@ -270,6 +290,7 @@ fn read_answer_with(
 
     // Read against the type the signature promises, so that what comes back is
     // interpreted the same way as anything else entering the system.
+    let usage = response.usage;
     ws.read(&json, expected)
         .map_err(|source| ExecError::Protocol {
             id: implementation.id.to_string(),
@@ -278,6 +299,7 @@ fn read_answer_with(
                 describe(expected)
             ),
         })
+        .map(|value| Reply { value, usage })
 }
 
 fn describe(ty: &Type) -> String {
@@ -332,6 +354,7 @@ mod tests {
                 timeout_ms,
                 persistent: false,
             },
+            rates: None,
             meta: unitype_core::Metadata::default(),
         }
     }
@@ -357,7 +380,11 @@ mod tests {
             &maybe,
         )
         .expect("null is what a proposition returning `T?` answers");
-        assert_eq!(absent, Value::Null);
+        assert_eq!(absent.value, Value::Null);
+        assert_eq!(
+            absent.usage, None,
+            "a child that does not measure says nothing"
+        );
 
         let none = read_answer(&ws, &implementation(), r#"{"ok":true}"#, &maybe)
             .expect_err("no value at all is a broken exchange");
@@ -384,6 +411,24 @@ mod tests {
             &Type::I64.list(),
         )
         .await
+        .map(|reply| reply.value)
+    }
+
+    /// What a child reports it used comes back with its answer.
+    #[test]
+    fn a_child_may_say_what_a_call_used() {
+        let ws = ws();
+        let reply = read_answer(
+            &ws,
+            &implementation(),
+            r#"{"ok":true,"value":[1],"usage":{"cpu_ms":3,"memory_bytes":4096}}"#,
+            &Type::I64.list(),
+        )
+        .expect("an answer");
+        let usage = reply.usage.expect("reported");
+        assert_eq!(usage.on(unitype_core::Axis::CpuMs), Some(3));
+        assert_eq!(usage.on(unitype_core::Axis::MemoryBytes), Some(4096));
+        assert_eq!(usage.on(unitype_core::Axis::WallMs), None);
     }
 
     /// Short calls started alongside a child that sticks around.
@@ -474,7 +519,8 @@ mod tests {
             &Type::String,
         )
         .await
-        .expect("answers");
+        .expect("answers")
+        .value;
 
         let Value::Str(seen) = out else {
             panic!("expected the request back as a string, got {out:?}");

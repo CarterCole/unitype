@@ -14,7 +14,9 @@
 
 mod apply;
 mod bounds;
+mod budget;
 mod cost;
+mod effects;
 pub mod error;
 mod expr;
 mod inherit;
@@ -139,6 +141,8 @@ pub fn check_workspace(ws: Workspace) -> Result<CheckedWorkspace, Diagnostics> {
     bounds::verify(&checked, &mut diags);
     refine::verify(&mut checked, &mut diags);
     cost::verify(&checked, &mut diags);
+    budget::verify(&checked, &mut diags);
+    effects::verify(&checked, &mut diags);
     expr::verify(&checked, &mut diags);
     // Structural addresses come before link checking, which uses them to decide
     // whether a link claiming two types are identical is telling the truth.

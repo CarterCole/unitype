@@ -40,7 +40,7 @@ use crate::canon::normalize::normalize_type;
 use crate::ident::Ident;
 use crate::ir::{
     AliasDef, EnumDef, Field, FunctionSig, InterfaceDef, StructDef, Type, TypeDef, TypeParamDecl,
-    Variant,
+    TypeRef, Variant,
 };
 
 /// Domain for hashing a standalone type expression.
@@ -172,6 +172,14 @@ struct SigIdentity {
     /// The most space a proof may claim. Absent, it leaves the address alone.
     #[serde(skip_serializing_if = "Option::is_none")]
     space: Option<crate::meta::BigO>,
+    /// What a call may do besides answer. Absent, it leaves the address alone;
+    /// empty, it is the promise of no effects, which is a different address.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    effects: Option<Vec<TypeRef>>,
+    /// The most a call may use of each resource. Unbounded, it leaves the
+    /// address alone.
+    #[serde(skip_serializing_if = "crate::resource::Budget::is_empty")]
+    budget: crate::resource::Budget,
 }
 
 fn sig_identity(sig: &FunctionSig) -> SigIdentity {
@@ -201,6 +209,26 @@ fn sig_identity(sig: &FunctionSig) -> SigIdentity {
         ty: rename_params(&identity_type(&sig.function_type()), &renames),
         time: sig.time.clone(),
         space: sig.space.clone(),
+        effects: sig
+            .effects
+            .as_ref()
+            .map(|effects| {
+                effects
+                    .iter()
+                    .map(|r| {
+                        let Type::Ref(r) = identity_type(&Type::Ref(r.clone())) else {
+                            unreachable!("a reference stays a reference");
+                        };
+                        r
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .map(|mut effects| {
+                effects.sort_by(|a, b| (&a.universe, &a.name).cmp(&(&b.universe, &b.name)));
+                effects.dedup();
+                effects
+            }),
+        budget: sig.budget.clone(),
     }
 }
 
@@ -362,6 +390,8 @@ mod tests {
             refines: None,
             time: None,
             space: None,
+            effects: None,
+            budget: Default::default(),
             body: None,
             meta: Metadata::default(),
         }
@@ -487,6 +517,8 @@ mod tests {
             refines: None,
             time: None,
             space: None,
+            effects: None,
+            budget: Default::default(),
             body: None,
             meta: Metadata::default(),
         };

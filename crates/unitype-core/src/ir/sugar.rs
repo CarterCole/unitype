@@ -145,6 +145,7 @@ fn desugar_function(json: &mut Json) -> Result<(), SugarError> {
         }
     }
     type_slot(obj, "ret")?;
+    type_ref_array(obj, "effects")?;
     if let Some(body) = obj.get_mut("body") {
         desugar_expr(body)?;
     }

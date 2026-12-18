@@ -824,6 +824,12 @@ points at:
 
 import json
 import sys
+import time
+
+try:
+    import resource
+except ImportError:  # Not on every platform; without it, memory goes unsaid.
+    resource = None
 
 
 def unitype_main(proves):
@@ -853,14 +859,28 @@ def _answer(proves, line):
         known = ", ".join(sorted(proves)) or "nothing"
         return _fail("no_such_entry", f"this module proves {known}, not {entry!r}")
 
+    started = time.process_time()
     try:
-        return _succeed(proof(*request.get("args", [])))
+        value = proof(*request.get("args", []))
     except Exception as exc:  # noqa: BLE001 — whatever it raises is its answer
         return _fail(type(exc).__name__, str(exc))
+    return _succeed(value, _usage(started))
 
 
-def _succeed(value):
-    _send({"ok": True, "value": value})
+def _usage(started):
+    """What the call used: its CPU time, and the peak memory of this process so
+    far. A worker that has answered before reports the peak over every call,
+    which is what it held at its largest."""
+    usage = {"cpu_ms": round((time.process_time() - started) * 1000)}
+    if resource is not None:
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        # Bytes on macOS, kilobytes everywhere else.
+        usage["memory_bytes"] = peak if sys.platform == "darwin" else peak * 1024
+    return usage
+
+
+def _succeed(value, usage):
+    _send({"ok": True, "value": value, "usage": usage})
 
 
 def _fail(code, message):

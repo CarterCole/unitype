@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "doc": "`email::contacted` and `email::verified`, each proved in Python and in Node over simulated mailboxes. Each proof is a process that reads one request per line and answers it. Paths are relative to this file.",
+  "doc": "`email::contacted`, `email::verified` and `email::send`, each proved in Python and in Node over simulated mailboxes. Each proof is a process that reads one request per line and answers it. Paths are relative to this file.",
   "environments": [
     {
       "id": "python",
@@ -13,6 +13,12 @@
       "language": "typescript",
       "doc": "Node 24 or later, which runs TypeScript by dropping the types.",
       "reach": { "k": "subprocess", "command": "node", "args": ["../proofs/email.ts"], "persistent": true, "timeout_ms": 15000 }
+    },
+    {
+      "id": "mail_api",
+      "language": "http",
+      "doc": "A hosted mail API, reached over the network. Not running here, so conform skips it; it shows how a vendor's fee is stated.",
+      "reach": { "k": "remote", "endpoint": "https://mail.example.com/unitype", "timeout_ms": 10000 }
     }
   ],
   "implementations": [
@@ -47,6 +53,50 @@
       "entry": "email.verified",
       "cost": { "time": "o1", "space": "o1" },
       "notes": "The same lookup in Node."
+    },
+    {
+      "id": "send.python",
+      "proves": "email::send",
+      "environment": "python",
+      "entry": "email.send",
+      "effects": ["email::Sent"],
+      "cost": {
+        "time": "o_n", "space": "o_n",
+        "cpu_ms": { "est": 1, "max": 50 },
+        "wall_ms": { "est": 5, "max": 10000 },
+        "memory_bytes": { "est": 20000000, "max": 67108864 },
+        "money": { "est": "0", "max": "0", "currency": "USD" }
+      },
+      "notes": "Puts the message in a simulated outbox. Free, since nothing leaves the machine. Its memory is the whole interpreter's."
+    },
+    {
+      "id": "send.node",
+      "proves": "email::send",
+      "environment": "node",
+      "entry": "email.send",
+      "effects": ["email::Sent"],
+      "cost": {
+        "time": "o_n", "space": "o_n",
+        "cpu_ms": { "est": 1, "max": 50 },
+        "wall_ms": { "est": 5, "max": 10000 },
+        "memory_bytes": { "est": 60000000, "max": 268435456 },
+        "money": { "est": "0", "max": "0", "currency": "USD" }
+      },
+      "notes": "The same outbox in Node, which starts larger."
+    },
+    {
+      "id": "send.mail_api",
+      "proves": "email::send",
+      "environment": "mail_api",
+      "entry": "send",
+      "effects": ["email::Sent"],
+      "cost": {
+        "time": "o_n", "space": "o_n",
+        "cpu_ms": { "max": 0 },
+        "wall_ms": { "est": 300, "max": 10000 },
+        "money": { "est": "0.00004", "max": "0.00005", "currency": "USD", "vendor": "example mail API" }
+      },
+      "notes": "A vendor's fee of at most 0.005 cents a message, the most the proposition allows. Its CPU is the vendor's, so none is spent here."
     }
   ]
 }

@@ -1,4 +1,4 @@
-// `email::contacted` and `email::verified` in Node, over the same simulated
+// `email::contacted`, `email::verified` and `email::send` in Node, over the same simulated
 // mailboxes as proofs/email.py. Nothing here sends mail. Conform holds the two
 // files to the same answers.
 //
@@ -26,4 +26,14 @@ function verified(receiver: Receiver): boolean {
   return mailboxes[receiver.provider].answersFor.has(receiver.address);
 }
 
-unitypeMain({ "email.contacted": contacted, "email.verified": verified });
+const outbox: { to: string; body: string }[] = [];
+
+// Hands the message to the simulated outbox: the effect `email::Sent`, and no
+// other. Answers null, which is how nothing is written; leaving the answer out
+// would be no answer at all.
+function send(to: string, body: string): null {
+  outbox.push({ to, body });
+  return null;
+}
+
+unitypeMain({ "email.contacted": contacted, "email.verified": verified, "email.send": send });

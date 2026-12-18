@@ -294,6 +294,14 @@ fn normalize_sig(sig: &mut FunctionSig, home: &Ident) {
         param.ty = prepare(&param.ty, home);
     }
     sig.ret = prepare(&sig.ret, home);
+    if let Some(effects) = &mut sig.effects {
+        effects
+            .iter_mut()
+            .for_each(|r| qualify_ref_in_place(r, home));
+        // A set: the order it was written in and any repeats say nothing.
+        effects.sort_by(|a, b| (&a.universe, &a.name).cmp(&(&b.universe, &b.name)));
+        effects.dedup();
+    }
     if let Some(body) = &mut sig.body {
         qualify_expr_in_place(body, home);
     }
