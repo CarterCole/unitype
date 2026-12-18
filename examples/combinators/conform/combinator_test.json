@@ -1,0 +1,33 @@
+{
+  "version": "1.0",
+  "signature": "combinator_test::explain",
+  "vectors": [
+    {"name": "S reduces to a c (b c)", "args": ["starling"], "expect": {"held": true, "reason": null, "normal_form": "a c (b c)"}},
+    {"name": "K reduces to a", "args": ["kestrel"], "expect": {"held": true, "reason": null, "normal_form": "a"}},
+    {"name": "I reduces to a", "args": ["identity"], "expect": {"held": true, "reason": null, "normal_form": "a"}},
+    {"name": "KI reduces to b", "args": ["kite"], "expect": {"held": true, "reason": null, "normal_form": "b"}},
+    {"name": "B reduces to a (b c)", "args": ["bluebird"], "expect": {"held": true, "reason": null, "normal_form": "a (b c)"}},
+    {"name": "C reduces to a c b", "args": ["cardinal"], "expect": {"held": true, "reason": null, "normal_form": "a c b"}},
+    {"name": "W reduces to a b b", "args": ["warbler"], "expect": {"held": true, "reason": null, "normal_form": "a b b"}},
+    {"name": "V reduces to c a b", "args": ["vireo"], "expect": {"held": true, "reason": null, "normal_form": "c a b"}},
+    {"name": "Φ reduces to a (b d) (c d)", "args": ["phoenix"], "expect": {"held": true, "reason": null, "normal_form": "a (b d) (c d)"}},
+    {"name": "Ψ reduces to a (b c) (b d)", "args": ["psi"], "expect": {"held": true, "reason": null, "normal_form": "a (b c) (b d)"}},
+    {"name": "B₁ reduces to a (b c d)", "args": ["blackbird"], "expect": {"held": true, "reason": null, "normal_form": "a (b c d)"}},
+    {"name": "B₂ reduces to a (b c d e)", "args": ["bunting"], "expect": {"held": true, "reason": null, "normal_form": "a (b c d e)"}},
+    {"name": "B₃ reduces to a (b (c d))", "args": ["becard"], "expect": {"held": true, "reason": null, "normal_form": "a (b (c d))"}},
+    {"name": "D reduces to a b (c d)", "args": ["dove"], "expect": {"held": true, "reason": null, "normal_form": "a b (c d)"}},
+    {"name": "D₁ reduces to a b c (d e)", "args": ["dickcissel"], "expect": {"held": true, "reason": null, "normal_form": "a b c (d e)"}},
+    {"name": "D₂ reduces to a (b c) (d e)", "args": ["dovekie"], "expect": {"held": true, "reason": null, "normal_form": "a (b c) (d e)"}},
+    {"name": "E reduces to a b (c d e)", "args": ["eagle"], "expect": {"held": true, "reason": null, "normal_form": "a b (c d e)"}},
+    {"name": "Ê reduces to a (b c d) (e f g)", "args": ["bald_eagle"], "expect": {"held": true, "reason": null, "normal_form": "a (b c d) (e f g)"}},
+    {"name": "Σ reduces to a (b c) c", "args": ["violet_starling"], "expect": {"held": true, "reason": null, "normal_form": "a (b c) c"}},
+    {"name": "Δ reduces to a (b c) d", "args": ["zebra_dove"], "expect": {"held": true, "reason": null, "normal_form": "a (b c) d"}},
+    {"name": "ε reduces to a (b c d) e", "args": ["golden_eagle"], "expect": {"held": true, "reason": null, "normal_form": "a (b c d) e"}},
+    {"name": "N reduces to a b (c b d)", "args": ["eastern_nicator"], "expect": {"held": true, "reason": null, "normal_form": "a b (c b d)"}},
+    {"name": "ν reduces to a (b c d) d", "args": ["western_nicator"], "expect": {"held": true, "reason": null, "normal_form": "a (b c d) d"}},
+    {"name": "Φ₁ reduces to a (b d e) (c d e)", "args": ["pheasant"], "expect": {"held": true, "reason": null, "normal_form": "a (b d e) (c d e)"}},
+    {"name": "M reduces to a a", "args": ["mockingbird"], "expect": {"held": true, "reason": null, "normal_form": "a a"}},
+    {"name": "Ω has no normal form", "args": ["omega"], "expect": {"held": false, "reason": "no_normal_form", "normal_form": null}},
+    {"name": "Y has no normal form", "args": ["sage"], "expect": {"held": false, "reason": "no_normal_form", "normal_form": null}}
+  ]
+}

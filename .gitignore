@@ -11,6 +11,7 @@ examples/demo/proofs
 /examples/wasm-guest/target
 examples/fetch/generated/
 /examples/fetch/rust/target
+/examples/combinators/rust/target
 examples/net/generated/
 examples/monad/generated/
 examples/email/generated/

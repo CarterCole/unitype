@@ -1,0 +1,128 @@
+{
+  "name": "combinator_test",
+  "doc": "Tests of the combinator birds as terms. Each bird is derived from S and K alone, applied to fresh variables, and reduced in normal order, which reaches a normal form whenever the term has one. By the Church–Rosser theorem a term has at most one normal form, so the normal form it reaches is compared with the bird's defining equation exactly, not on samples. The proofs read the derivations from one table, proofs/birds.json, and each reduces them with its own reducer, so conform holds three reducers to one answer.",
+  "types": [
+    {
+      "k": "struct",
+      "name": "Verdict",
+      "doc": "Whether a bird's derivation reduces to its defining equation, and what it reduced to.",
+      "fields": [
+        {
+          "name": "held",
+          "ty": "bool",
+          "doc": "Whether the derivation reached a normal form and it is the bird's equation."
+        },
+        {
+          "name": "reason",
+          "ty": "str?",
+          "doc": "Why it did not hold, absent when it did: `no_normal_form` if reduction did not stop within 1000 contractions, or `mismatch` if it stopped somewhere else."
+        },
+        {
+          "name": "normal_form",
+          "ty": "str?",
+          "doc": "The normal form reached, in the table's notation, absent when there was none."
+        }
+      ]
+    }
+  ],
+  "functions": [
+    {
+      "name": "explain",
+      "doc": "The verdict on a bird: its derivation from S and K, applied to as many variables as it takes, reduced to normal form and compared with its equation. Every bird with a signature in `combinators` holds, and so does the mockingbird, which has no type but reduces like the rest. Ω and the sage bird Y do not: Ω reduces to itself forever, and Y a reduces to a (Y a) and keeps unfolding the copy inside, which is the recursion a total language refuses.",
+      "params": [
+        {
+          "name": "bird",
+          "ty": {
+            "k": "union",
+            "members": [
+              { "k": "literal", "value": { "str": "starling" } },
+              { "k": "literal", "value": { "str": "kestrel" } },
+              { "k": "literal", "value": { "str": "identity" } },
+              { "k": "literal", "value": { "str": "kite" } },
+              { "k": "literal", "value": { "str": "bluebird" } },
+              { "k": "literal", "value": { "str": "cardinal" } },
+              { "k": "literal", "value": { "str": "warbler" } },
+              { "k": "literal", "value": { "str": "vireo" } },
+              { "k": "literal", "value": { "str": "phoenix" } },
+              { "k": "literal", "value": { "str": "psi" } },
+              { "k": "literal", "value": { "str": "blackbird" } },
+              { "k": "literal", "value": { "str": "bunting" } },
+              { "k": "literal", "value": { "str": "becard" } },
+              { "k": "literal", "value": { "str": "dove" } },
+              { "k": "literal", "value": { "str": "dickcissel" } },
+              { "k": "literal", "value": { "str": "dovekie" } },
+              { "k": "literal", "value": { "str": "eagle" } },
+              { "k": "literal", "value": { "str": "bald_eagle" } },
+              { "k": "literal", "value": { "str": "violet_starling" } },
+              { "k": "literal", "value": { "str": "zebra_dove" } },
+              { "k": "literal", "value": { "str": "golden_eagle" } },
+              { "k": "literal", "value": { "str": "eastern_nicator" } },
+              { "k": "literal", "value": { "str": "western_nicator" } },
+              { "k": "literal", "value": { "str": "pheasant" } },
+              { "k": "literal", "value": { "str": "mockingbird" } },
+              { "k": "literal", "value": { "str": "omega" } },
+              { "k": "literal", "value": { "str": "sage" } }
+            ]
+          }
+        }
+      ],
+      "ret": "Verdict"
+    },
+    {
+      "name": "holds",
+      "doc": "Whether a bird's derivation reduces to its equation. The cast of `explain` down to its bool, so it has no proofs of its own.",
+      "params": [
+        {
+          "name": "bird",
+          "ty": {
+            "k": "union",
+            "members": [
+              { "k": "literal", "value": { "str": "starling" } },
+              { "k": "literal", "value": { "str": "kestrel" } },
+              { "k": "literal", "value": { "str": "identity" } },
+              { "k": "literal", "value": { "str": "kite" } },
+              { "k": "literal", "value": { "str": "bluebird" } },
+              { "k": "literal", "value": { "str": "cardinal" } },
+              { "k": "literal", "value": { "str": "warbler" } },
+              { "k": "literal", "value": { "str": "vireo" } },
+              { "k": "literal", "value": { "str": "phoenix" } },
+              { "k": "literal", "value": { "str": "psi" } },
+              { "k": "literal", "value": { "str": "blackbird" } },
+              { "k": "literal", "value": { "str": "bunting" } },
+              { "k": "literal", "value": { "str": "becard" } },
+              { "k": "literal", "value": { "str": "dove" } },
+              { "k": "literal", "value": { "str": "dickcissel" } },
+              { "k": "literal", "value": { "str": "dovekie" } },
+              { "k": "literal", "value": { "str": "eagle" } },
+              { "k": "literal", "value": { "str": "bald_eagle" } },
+              { "k": "literal", "value": { "str": "violet_starling" } },
+              { "k": "literal", "value": { "str": "zebra_dove" } },
+              { "k": "literal", "value": { "str": "golden_eagle" } },
+              { "k": "literal", "value": { "str": "eastern_nicator" } },
+              { "k": "literal", "value": { "str": "western_nicator" } },
+              { "k": "literal", "value": { "str": "pheasant" } },
+              { "k": "literal", "value": { "str": "mockingbird" } },
+              { "k": "literal", "value": { "str": "omega" } },
+              { "k": "literal", "value": { "str": "sage" } }
+            ]
+          }
+        }
+      ],
+      "ret": "bool",
+      "body": {
+        "k": "field",
+        "name": "held",
+        "of": {
+          "k": "call",
+          "sig": "combinator_test::explain",
+          "args": [
+            {
+              "k": "var",
+              "name": "bird"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

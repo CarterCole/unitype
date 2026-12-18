@@ -1,0 +1,10 @@
+{
+  "unitype": "1.0",
+  "name": "combinators",
+  "universes": ["universes"],
+  "gen": {
+    "out": "generated",
+    "langs": ["python", "typescript"],
+    "universes": ["combinators", "combinator_test"]
+  }
+}
