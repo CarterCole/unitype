@@ -112,7 +112,7 @@ impl CodeWriter {
 ///
 /// A word longer than the width goes on its own line rather than being cut:
 /// a generated type name is not improved by hyphenation.
-fn wrap(text: &str, width: usize) -> Vec<String> {
+pub(crate) fn wrap(text: &str, width: usize) -> Vec<String> {
     let mut out = Vec::new();
     for paragraph in text.split('\n') {
         if paragraph.trim().is_empty() {
