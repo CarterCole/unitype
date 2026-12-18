@@ -64,6 +64,8 @@ pub async fn run(project: &Project, only: Option<String>, out: &Output) -> Resul
     }
 
     let disagreed: Vec<&Report> = reports.iter().filter(|r| !r.agreed()).collect();
+    let overran: Vec<&Report> = reports.iter().filter(|r| !r.within_claims()).collect();
+    let refusing: Vec<&Report> = reports.iter().filter(|r| !r.refused().is_empty()).collect();
     let broken: Vec<&Theorems> = theorems.iter().filter(|t| !t.held()).collect();
 
     out.result(
@@ -78,6 +80,9 @@ pub async fn run(project: &Project, only: Option<String>, out: &Output) -> Resul
                         "name": c.name,
                         "agreed": c.agreed,
                         "wrong": c.wrong.iter().map(ToString::to_string).collect::<Vec<_>>(),
+                        "overruns": c.overruns.iter()
+                            .map(|(id, why)| (id.to_string(), why.clone()))
+                            .collect::<BTreeMap<_, _>>(),
                         "answers": c.answers.iter()
                             .map(|(id, a)| (id.to_string(), a.summary()))
                             .collect::<BTreeMap<_, _>>(),
@@ -118,7 +123,7 @@ pub async fn run(project: &Project, only: Option<String>, out: &Output) -> Resul
         },
     );
 
-    if disagreed.is_empty() && broken.is_empty() {
+    if disagreed.is_empty() && broken.is_empty() && overran.is_empty() && refusing.is_empty() {
         return Ok(());
     }
     let mut complaints = Vec::new();
@@ -127,6 +132,20 @@ pub async fn run(project: &Project, only: Option<String>, out: &Output) -> Resul
             "{} proposition{} where the proofs do not agree",
             disagreed.len(),
             plural(disagreed.len())
+        ));
+    }
+    if !refusing.is_empty() {
+        complaints.push(format!(
+            "{} proposition{} with a proof whose claims it refuses",
+            refusing.len(),
+            plural(refusing.len())
+        ));
+    }
+    if !overran.is_empty() {
+        complaints.push(format!(
+            "{} proposition{} where a proof used more than it claims",
+            overran.len(),
+            plural(overran.len())
         ));
     }
     if !broken.is_empty() {
@@ -154,6 +173,16 @@ fn say_report(out: &Output, report: &Report) {
         }
     ));
 
+    for (id, why) in report.refused() {
+        out.say(format!("  refused {id}: {why}"));
+    }
+    for case in &report.cases {
+        for (id, overran) in &case.overruns {
+            for why in overran {
+                out.say(format!("  ! {id} on {}: {why}", case.name));
+            }
+        }
+    }
     for case in report.disagreements() {
         out.say(format!("  {}", case.name));
         for (id, answer) in &case.answers {

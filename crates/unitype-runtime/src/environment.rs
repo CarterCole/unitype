@@ -157,6 +157,12 @@ pub struct Environment {
     pub doc: Option<String>,
     /// How this process gets to it.
     pub reach: Reach,
+    /// What machine time costs here, when someone pays for it.
+    ///
+    /// A proof that runs here costs its CPU and GPU time at these rates, on
+    /// top of any fee it states, so its price follows from what it uses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rates: Option<unitype_core::Rates>,
     /// Non-identifying annotations.
     #[serde(default, skip_serializing_if = "Metadata::is_empty")]
     pub meta: Metadata,
@@ -175,6 +181,7 @@ impl Environment {
                 "This process. Compiled-in functions and interpreted bodies run here.".to_string(),
             ),
             reach: Reach::Here,
+            rates: None,
             meta: Metadata::default(),
         }
     }
@@ -193,6 +200,7 @@ impl Environment {
                 timeout_ms: default_timeout(),
                 persistent: false,
             },
+            rates: None,
             meta: Metadata::default(),
         }
     }
@@ -211,6 +219,7 @@ impl Environment {
                 module: module.into(),
                 fuel: None,
             },
+            rates: None,
             meta: Metadata::default(),
         }
     }
@@ -289,6 +298,7 @@ mod tests {
                 endpoint: "http://localhost:9000".into(),
                 timeout_ms: 5_000,
             },
+            rates: None,
             meta: Metadata::default(),
         };
         assert_eq!(spawned.language, hosted.language);

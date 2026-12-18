@@ -92,6 +92,9 @@ pub enum Answer {
     Failed(String),
     /// It could not be run here.
     Skipped(String),
+    /// What it claims does not fit what the proposition promises, so it was
+    /// not asked: it does not prove this proposition, wherever it runs.
+    Refused(String),
 }
 
 impl Answer {
@@ -109,6 +112,7 @@ impl Answer {
             Answer::Value(v) => v.to_json_string().unwrap_or_else(|_| "<unwritable>".into()),
             Answer::Failed(why) => format!("failed: {why}"),
             Answer::Skipped(why) => format!("skipped: {why}"),
+            Answer::Refused(why) => format!("refused: {why}"),
         }
     }
 }
@@ -126,6 +130,9 @@ pub struct Case {
     pub agreed: bool,
     /// Proofs that disagreed with the expected answer, where one was given.
     pub wrong: Vec<ImplId>,
+    /// Proofs that used more of something than they claim they ever do, as
+    /// measured on this case, each with what it overran.
+    pub overruns: BTreeMap<ImplId, Vec<String>>,
 }
 
 /// How a whole suite went.
@@ -143,6 +150,29 @@ impl Report {
     /// Whether every case came out with everyone agreeing.
     pub fn agreed(&self) -> bool {
         self.cases.iter().all(|c| c.agreed && c.wrong.is_empty())
+    }
+
+    /// Each proof whose claims the proposition refuses, with why. The same on
+    /// every case, so taken from the first.
+    pub fn refused(&self) -> Vec<(&ImplId, &str)> {
+        self.cases
+            .first()
+            .map(|c| {
+                c.answers
+                    .iter()
+                    .filter_map(|(id, a)| match a {
+                        Answer::Refused(why) => Some((id, why.as_str())),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Whether every proof stayed within what it claims to use, wherever that
+    /// was measured.
+    pub fn within_claims(&self) -> bool {
+        self.cases.iter().all(|c| c.overruns.is_empty())
     }
 
     /// The cases where something disagreed.
@@ -262,12 +292,28 @@ pub async fn run(dispatcher: &Dispatcher, suite: &Suite) -> Result<Report, Confo
         };
 
         let mut answers: BTreeMap<ImplId, Answer> = BTreeMap::new();
+        let mut overruns: BTreeMap<ImplId, Vec<String>> = BTreeMap::new();
         for id in &proofs {
             let answer = match dispatcher
                 .call(&suite.signature, args.clone(), &Policy::Pinned(id.clone()))
                 .await
             {
-                Ok(invocation) => Answer::Value(invocation.value),
+                Ok(invocation) => {
+                    // A claim is the proof's own, so a measurement over it is
+                    // the proof being wrong about itself, whatever it answered.
+                    let claimed = dispatcher
+                        .registry()
+                        .implementation(id)
+                        .map(|i| &i.cost.usage);
+                    let over = claimed
+                        .map(|c| invocation.measured.overruns(c))
+                        .unwrap_or_default();
+                    if !over.is_empty() {
+                        overruns.insert(id.clone(), over);
+                    }
+                    Answer::Value(invocation.value)
+                }
+                Err(crate::error::DispatchError::Refused { reason, .. }) => Answer::Refused(reason),
                 Err(error) => {
                     // A machine without Python is not a disagreement between
                     // proofs, so it is set aside rather than counted as one.
@@ -287,7 +333,7 @@ pub async fn run(dispatcher: &Dispatcher, suite: &Suite) -> Result<Report, Confo
                 .iter()
                 .filter(|(_, answer)| match answer {
                     Answer::Value(got) => !alike(got, want, suite.float_tolerance),
-                    Answer::Skipped(_) => false,
+                    Answer::Skipped(_) | Answer::Refused(_) => false,
                     Answer::Failed(_) => true,
                 })
                 .map(|(id, _)| id.clone())
@@ -301,6 +347,7 @@ pub async fn run(dispatcher: &Dispatcher, suite: &Suite) -> Result<Report, Confo
             agreement,
             wrong,
             answers,
+            overruns,
         });
     }
 

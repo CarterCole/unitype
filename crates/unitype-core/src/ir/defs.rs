@@ -9,6 +9,7 @@ use crate::ident::{Ident, QualifiedName};
 use crate::ir::expr::Expr;
 use crate::ir::ty::{Field, Type, TypeRef};
 use crate::meta::{BigO, Metadata};
+use crate::resource::Budget;
 
 /// A generic parameter introduced by a declaration.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -333,6 +334,18 @@ pub struct FunctionSig {
     /// The most space a proof of this may claim beyond its input.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub space: Option<BigO>,
+    /// What a call may do besides answer: each a declaration naming an
+    /// effect, such as `email::Sent`.
+    ///
+    /// Absent, nothing is said, and a proof may do anything. Present, it is a
+    /// promise that a call does nothing else, so `[]` promises a call has no
+    /// effects at all. Sorted and without repeats in canonical form.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effects: Option<Vec<TypeRef>>,
+    /// The most a call may use of each resource it bounds: CPU, GPU and wall
+    /// time, memory, and money.
+    #[serde(default, skip_serializing_if = "Budget::is_empty")]
+    pub budget: Budget,
     /// A constructive proof written in the expression IR.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<Expr>,
@@ -406,6 +419,8 @@ mod tests {
             refines: None,
             time: None,
             space: None,
+            effects: None,
+            budget: Budget::default(),
             body: None,
             meta: Metadata::default(),
         };
@@ -433,6 +448,8 @@ mod tests {
             refines: None,
             time: None,
             space: None,
+            effects: None,
+            budget: Budget::default(),
             body: None,
             meta: Metadata::default(),
         };
@@ -477,6 +494,8 @@ mod tests {
             refines: None,
             time: None,
             space: None,
+            effects: None,
+            budget: Budget::default(),
             body: None,
             meta: Metadata::default(),
         };

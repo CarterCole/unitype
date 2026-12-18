@@ -152,7 +152,7 @@ impl Workers {
         args: Vec<Value>,
         params: &[Type],
         expected: &Type,
-    ) -> Result<Value, ExecError> {
+    ) -> Result<crate::subprocess::Reply, ExecError> {
         let lane = {
             let mut lanes = self.lanes.lock().await;
             Arc::clone(

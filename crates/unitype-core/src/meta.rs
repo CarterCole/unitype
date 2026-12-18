@@ -149,6 +149,10 @@ pub struct ImplProfile {
     pub time: BigO,
     /// Space complexity, beyond the input.
     pub space: BigO,
+    /// What one call uses of each resource, and what it costs in money,
+    /// written alongside the complexity classes.
+    #[serde(flatten)]
+    pub usage: crate::resource::Usage,
     /// Prose qualification of the claim.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
@@ -160,6 +164,7 @@ impl ImplProfile {
         Self {
             time,
             space,
+            usage: crate::resource::Usage::default(),
             notes: None,
         }
     }
@@ -167,7 +172,11 @@ impl ImplProfile {
 
 impl fmt::Display for ImplProfile {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "time {} / space {}", self.time, self.space)
+        write!(f, "time {} / space {}", self.time, self.space)?;
+        if !self.usage.is_empty() {
+            write!(f, "; {}", self.usage)?;
+        }
+        Ok(())
     }
 }
 

@@ -68,6 +68,9 @@ pub(crate) fn run(ws: &CheckedWorkspace, diags: &mut Diagnostics) {
                 check_type(ws, &param.ty, &scope, &path.then(PathSeg::Param(i)), diags);
             }
             check_type(ws, &sig.ret, &scope, &path.then(PathSeg::Ret), diags);
+            for (i, effect) in sig.effects.iter().flatten().enumerate() {
+                check_ref(ws, effect, &path.then(PathSeg::Effect(i)), diags);
+            }
         }
 
         let _ = ui;

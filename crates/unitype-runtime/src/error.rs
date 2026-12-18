@@ -117,6 +117,16 @@ pub enum DispatchError {
     /// Nothing has been registered that proves it.
     #[error("nothing proves `{0}`")]
     NoImplementation(QualifiedName),
+    /// A proof was asked for whose claims the proposition refuses.
+    #[error("`{id}` does not prove `{sig}` as it promises: it {reason}")]
+    Refused {
+        /// The proof.
+        id: String,
+        /// The proposition.
+        sig: QualifiedName,
+        /// What it claims that the proposition does not allow.
+        reason: String,
+    },
     /// Everything that proves it is out of reach here.
     #[error("nothing that proves `{sig}` can run here: {}", .skipped.join("; "))]
     NoneAvailable {

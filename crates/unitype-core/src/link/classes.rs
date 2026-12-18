@@ -228,6 +228,8 @@ impl CheckedWorkspace {
             refines: None,
             time: None,
             space: None,
+            effects: None,
+            budget: Default::default(),
             body: Some(carried),
             meta: Metadata::default(),
         })

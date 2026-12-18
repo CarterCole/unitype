@@ -65,6 +65,13 @@ pub struct Implementation {
     pub entry: String,
     /// What it claims to cost.
     pub cost: ImplProfile,
+    /// What it does besides answer, by the declarations naming each effect.
+    ///
+    /// Absent, it says nothing, which keeps it from answering any proposition
+    /// that lists its effects: a promise of no more than these cannot be kept
+    /// by a proof that will not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effects: Option<Vec<QualifiedName>>,
     /// Anything worth knowing about it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
@@ -89,6 +96,7 @@ impl Implementation {
             environment,
             entry: entry.into(),
             cost,
+            effects: None,
             notes: None,
             meta: Metadata::default(),
         }
@@ -157,6 +165,7 @@ pub fn trivial_cost() -> ImplProfile {
     ImplProfile {
         time: BigO::O1,
         space: BigO::O1,
+        usage: Default::default(),
         notes: None,
     }
 }

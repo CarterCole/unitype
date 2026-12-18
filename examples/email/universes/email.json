@@ -1,6 +1,6 @@
 {
   "name": "email",
-  "doc": "Checking that a receiver is who it says, by mail. A receiver is contacted when mail sent to its address is delivered, and verified when it answers for that address. A test of a receiver passes only when both hold, and each way of contacting or verifying a receiver is a proof of one of the two propositions. The mailboxes in the proofs are simulated: nothing here sends mail to a real address.",
+  "doc": "Checking that a receiver is who it says, by mail. A receiver is contacted when mail sent to its address is delivered, and verified when it answers for that address. A test of a receiver passes only when both hold, and each way of contacting or verifying a receiver is a proof of one of the two propositions. `send` has the effect of sending and a budget for doing it. The mailboxes in the proofs are simulated: nothing here sends mail to a real address.",
   "types": [
     {
       "k": "struct",
@@ -49,6 +49,18 @@
           "name": "reason",
           "ty": "str?",
           "doc": "The first part that failed, absent when it passed."
+        }
+      ]
+    },
+    {
+      "k": "struct",
+      "name": "Sent",
+      "doc": "Mail was handed over for delivery to `to`: the effect of sending. A call that has it has changed something outside itself, so it cannot be taken back by not using its answer.",
+      "fields": [
+        {
+          "name": "to",
+          "ty": "str",
+          "doc": "The address it was sent to."
         }
       ]
     }
@@ -163,6 +175,36 @@
               }
             }
           ]
+        }
+      }
+    },
+    {
+      "name": "send",
+      "doc": "Sends `body` to the address `to`, and answers nothing. Its effect is `Sent`, and nothing else: a proof that also logs, say, does not prove this. One call may cost at most 0.005 cents, use at most 50 ms of CPU, and take at most ten seconds.",
+      "params": [
+        {
+          "name": "to",
+          "ty": "str"
+        },
+        {
+          "name": "body",
+          "ty": "str"
+        }
+      ],
+      "ret": "unit",
+      "effects": [
+        "Sent"
+      ],
+      "budget": {
+        "cpu_ms": {
+          "max": 50
+        },
+        "wall_ms": {
+          "max": 10000
+        },
+        "money": {
+          "max": "0.00005",
+          "currency": "USD"
         }
       }
     }

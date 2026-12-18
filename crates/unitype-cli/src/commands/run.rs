@@ -22,6 +22,8 @@ pub enum Choice {
     Fastest,
     /// The smallest memory footprint on offer.
     MinMemory,
+    /// The lowest estimated price for one call.
+    Cheapest,
 }
 
 /// Calls a proposition.
@@ -85,6 +87,7 @@ pub async fn run(
             Choice::Default => Policy::Default,
             Choice::Fastest => Policy::Fastest,
             Choice::MinMemory => Policy::MinMemory,
+            Choice::Cheapest => Policy::Cheapest,
         },
     };
 

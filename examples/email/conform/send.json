@@ -1,0 +1,8 @@
+{
+  "version": "1.0",
+  "signature": "email::send",
+  "vectors": [
+    { "name": "a message to an inbox", "args": ["ada@example.com", "hello"], "expect": null },
+    { "name": "an empty message", "args": ["ada@example.com", ""], "expect": null }
+  ]
+}

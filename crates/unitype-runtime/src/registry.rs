@@ -47,6 +47,22 @@ pub enum RegistryError {
         /// The environment it named.
         environment: Ident,
     },
+    /// An environment's rates make no sense.
+    #[error("environment `{environment}` {why}")]
+    BadRates {
+        /// The environment.
+        environment: Ident,
+        /// What is wrong with its rates.
+        why: String,
+    },
+    /// An implementation's claims contradict each other.
+    #[error("`{id}` {why}")]
+    ContradictoryClaim {
+        /// The implementation.
+        id: ImplId,
+        /// What it claims that cannot all be true.
+        why: String,
+    },
     /// A manifest could not be read.
     #[error("invalid manifest: {0}")]
     Manifest(#[from] serde_json::Error),
@@ -120,6 +136,12 @@ impl Registry {
         if self.environments.contains_key(&environment.id) {
             return Err(RegistryError::DuplicateEnvironment(environment.id));
         }
+        if let Some(why) = environment.rates.iter().flat_map(|r| r.problems()).next() {
+            return Err(RegistryError::BadRates {
+                environment: environment.id,
+                why,
+            });
+        }
         self.environments
             .insert(environment.id.clone(), environment);
         Ok(())
@@ -134,6 +156,12 @@ impl Registry {
             return Err(RegistryError::UnknownEnvironment {
                 id: implementation.id.clone(),
                 environment: implementation.environment.clone(),
+            });
+        }
+        if let Some(why) = implementation.cost.usage.problems().into_iter().next() {
+            return Err(RegistryError::ContradictoryClaim {
+                id: implementation.id.clone(),
+                why,
             });
         }
 

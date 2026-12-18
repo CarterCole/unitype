@@ -91,6 +91,17 @@ today.
   which proof answers a call; a worker keeps an interpreter alive between calls.
   A proof of `request(url, cb)` answers `request(callback, getUrl)` once the two
   are declared equivalent, handed the arguments in its own order.
+- **Budgets and effects.** A proposition can bound what a call uses, in units:
+  CPU, GPU and wall time, memory, language-model tokens, bytes left stored,
+  bytes sent and received, and money as an exact decimal in a currency, per
+  call and per month. It can also say what a call does besides answer:
+  `send(to, body) -> unit` with the effect `email::Sent` and at most 0.005
+  cents a message (`examples/email`). Proofs state an estimate and a maximum
+  for each, and a vendor's price per million tokens or per gigabyte-month; an
+  environment's rates price machine time and metered bandwidth, so the same
+  proof costs more on a cell connection. Dispatch refuses a proof over the
+  budget or with another effect, and `--policy cheapest` picks by price.
+  Bodies are held to the budgets and effects of what they call.
 - **A sandbox.** A proof compiled to WebAssembly gets memory, a budget, and
   nothing else — no files, no sockets, no clock — so a proof you did not write
   has somewhere to run where it can only answer. Behind `--features wasm`,
@@ -433,8 +444,9 @@ trusts.
 - **Nothing crosses a universe boundary by accident.** Subtyping stops at the
   boundary. Links are the explicit permission and always carry a witness.
 - **Costs are declared, not measured.** An implementation states its complexity
-  and the dispatcher believes it; a differential conformance harness checks that
-  all proofs of a proposition actually agree.
+  and what a call uses, and the dispatcher believes it; a differential
+  conformance harness checks that all proofs of a proposition actually agree,
+  and flags any proof that was measured using more than it claims.
 - **A proof that lies is caught.** Arguments and results are checked against the
   signature at the dispatch boundary, so an implementation returning the wrong
   shape fails loudly instead of propagating. A proof of a generic proposition

@@ -99,7 +99,7 @@ impl WasmHost {
         args: Vec<Value>,
         params: &[Type],
         expected: &Type,
-    ) -> Result<Value, ExecError> {
+    ) -> Result<crate::subprocess::Reply, ExecError> {
         let Reach::Wasm { module, fuel } = &environment.reach else {
             return Err(ExecError::Unreachable {
                 environment: environment.id.to_string(),

@@ -1455,6 +1455,16 @@
           "doc": "The most space a proof of this may claim beyond its input, as a named complexity class."
         },
         {
+          "name": "effects",
+          "ty": "[TypeRef]?",
+          "doc": "What a call may do besides answer, each a declaration naming an effect. Absent says nothing; empty promises none."
+        },
+        {
+          "name": "budget",
+          "ty": "Budget?",
+          "doc": "The most a call may use of each resource it bounds."
+        },
+        {
           "name": "body",
           "ty": "Expr?",
           "doc": "A constructive proof, when there is one."
@@ -1465,6 +1475,69 @@
         }
       ],
       "doc": "A proposition: a named function type that implementations prove."
+    },
+    {
+      "k": "alias",
+      "name": "Amount",
+      "doc": "An exact, non-negative decimal amount, written as a string so it never passes through a float: digits, and at most one point with at most eighteen places after it.",
+      "target": {
+        "k": "bounded",
+        "of": "str",
+        "match": "[0-9]+(\\.[0-9]{1,18})?"
+      }
+    },
+    {
+      "k": "alias",
+      "name": "CurrencyCode",
+      "doc": "A currency, as its ISO 4217 code.",
+      "target": "str[match \"[A-Z]{3}\"]"
+    },
+    {
+      "k": "struct",
+      "name": "Ceiling",
+      "fields": [
+        {
+          "name": "max",
+          "ty": "i64[0..]"
+        }
+      ],
+      "doc": "The most a proof may use of one resource, in the resource's unit."
+    },
+    {
+      "k": "struct",
+      "name": "PriceCeiling",
+      "fields": [
+        {
+          "name": "max",
+          "ty": "Amount"
+        },
+        {
+          "name": "currency",
+          "ty": "CurrencyCode"
+        }
+      ],
+      "doc": "The most a proof may charge for one call."
+    },
+    {
+      "k": "struct",
+      "name": "Budget",
+      "fields": [
+        {"name": "cpu_ms", "ty": "Ceiling?", "doc": "CPU time, in milliseconds."},
+        {"name": "gpu_ms", "ty": "Ceiling?", "doc": "GPU time, in milliseconds."},
+        {"name": "wall_ms", "ty": "Ceiling?", "doc": "Time from call to answer, in milliseconds."},
+        {"name": "memory_bytes", "ty": "Ceiling?", "doc": "Peak resident memory, in bytes."},
+        {"name": "gpu_memory_bytes", "ty": "Ceiling?", "doc": "Peak GPU memory, in bytes."},
+        {"name": "input_tokens", "ty": "Ceiling?", "doc": "Language-model tokens read, not from a cache."},
+        {"name": "output_tokens", "ty": "Ceiling?", "doc": "Language-model tokens written."},
+        {"name": "cache_read_tokens", "ty": "Ceiling?", "doc": "Input tokens read from a prompt cache."},
+        {"name": "cache_write_tokens", "ty": "Ceiling?", "doc": "Input tokens written to a prompt cache."},
+        {"name": "stored_bytes", "ty": "Ceiling?", "doc": "Bytes the call leaves stored when it returns."},
+        {"name": "sent_bytes", "ty": "Ceiling?", "doc": "Bytes sent over the network from where the proof runs."},
+        {"name": "received_bytes", "ty": "Ceiling?", "doc": "Bytes received over the network where the proof runs."},
+        {"name": "money", "ty": "PriceCeiling?", "doc": "Money, for one call."},
+        {"name": "money_monthly", "ty": "PriceCeiling?", "doc": "Money paid every month after the call, for what it leaves held."}
+      ],
+      "doc": "What a proposition promises a call uses at most. Only maxima: an estimate is a proof's, not a promise."
     },
     {
       "k": "struct",
