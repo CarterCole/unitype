@@ -327,7 +327,10 @@ fn check_type(
 /// or bytes; a string's length in scalar values, its size in bytes, and the
 /// pattern its text must match; a future's window. A count or a window cannot
 /// go below zero, a range whose ends are the wrong way round admits nothing,
-/// and a pattern must be a regular expression.
+/// and a pattern must be a regular expression. Only a string says what it is
+/// written in, in one language or the other kind of language but not both: a
+/// human language by a well-formed BCP 47 tag, a programming language by a
+/// name such as `python`.
 fn check_bounded(node: &Type, path: &TypePath, diags: &mut Diagnostics) {
     let Type::Bounded {
         of,
@@ -335,6 +338,8 @@ fn check_bounded(node: &Type, path: &TypePath, diags: &mut Diagnostics) {
         len,
         size,
         pattern,
+        lang,
+        code,
         wait,
     } = node
     else {
@@ -394,6 +399,36 @@ fn check_bounded(node: &Type, path: &TypePath, diags: &mut Diagnostics) {
                 "`match` pattern {pattern:?} is not a regular expression: {e}"
             ));
         }
+    }
+    let is_string = matches!(of.as_ref(), Type::String);
+    if let Some(lang) = lang {
+        if !is_string {
+            bad(format!(
+                "`{}` has no `lang`; only a string is written in a language",
+                describe(of)
+            ));
+        } else if !crate::ir::restrict::is_lang_tag(lang) {
+            bad(format!(
+                "`lang` {lang:?} is not a BCP 47 language tag such as \"en\", \"es\" or \"pt-BR\""
+            ));
+        }
+    }
+    if let Some(code) = code {
+        if !is_string {
+            bad(format!(
+                "`{}` has no `code`; only a string is written in a language",
+                describe(of)
+            ));
+        } else if !crate::ir::restrict::is_code_name(code) {
+            bad(format!(
+                "`code` {code:?} is not a programming language name such as \"python\" or \"rust\""
+            ));
+        }
+    }
+    if lang.is_some() && code.is_some() {
+        bad(
+            "a string is written in a human language (`lang`) or in code (`code`), not both".into(),
+        );
     }
 }
 
@@ -484,6 +519,37 @@ mod tests {
             .err()
             .map(|d| d.errors.iter().map(ToString::to_string).collect())
             .unwrap_or_default()
+    }
+
+    #[test]
+    fn a_language_goes_only_on_a_string_and_must_be_well_named() {
+        let msgs = errors(
+            r#"{"universes":[{"name":"demo","types":[
+                {"k":"struct","name":"S","fields":[
+                    {"name":"a","ty":{"k":"bounded","of":"i32","lang":"es"}},
+                    {"name":"b","ty":{"k":"bounded","of":"str","lang":"Spanish language"}},
+                    {"name":"c","ty":{"k":"bounded","of":"str","code":"py/thon"}},
+                    {"name":"d","ty":{"k":"bounded","of":"str","lang":"es","code":"python"}},
+                    {"name":"e","ty":{"k":"bounded","of":"bytes","code":"rust"}}]}]}]}"#,
+        );
+        let said = msgs.join("\n");
+        for why in [
+            "has no `lang`",
+            "not a BCP 47 language tag",
+            "not a programming language name",
+            "not both",
+            "has no `code`",
+        ] {
+            assert!(said.contains(why), "{why}:\n{said}");
+        }
+
+        let fine = errors(
+            r#"{"universes":[{"name":"demo","types":[
+                {"k":"struct","name":"S","fields":[
+                    {"name":"note","ty":"str[lang es-MX]"},
+                    {"name":"body","ty":"str[len 1.., code \"c++\"]"}]}]}]}"#,
+        );
+        assert!(fine.is_empty(), "{fine:?}");
     }
 
     #[test]

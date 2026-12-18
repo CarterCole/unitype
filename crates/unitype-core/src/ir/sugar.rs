@@ -19,6 +19,7 @@
 //! | `"[T; 4]"`, `"bytes[16]"` | a list or bytes of so many; `..8`, `1..` for one end |
 //! | `"str[len 1..63, size ..253]"` | a string bounded in scalar values, in UTF-8 bytes, or both |
 //! | `"str[match \"[a-z]+\"]"` | a string matching a regular expression in full |
+//! | `"str[lang \"es\"]"`, `"str[code \"python\"]"` | a string written in a human language (a BCP 47 tag) or in a programming language |
 //! | `"future<T>[wait 100..5000]"` | a future whose value arrives within the window, in milliseconds |
 //!
 //! Expansion happens as a pass over the parsed JSON before it is read into the
@@ -515,10 +516,27 @@ fn bounds_on(s: &str, base: Json, spec: &str) -> Result<Json, SugarError> {
                         })?;
                         out = bounded(out, "match", Json::String(pattern));
                     }
+                    // What the string is written in: `lang "es"`, `code "python"`.
+                    // The quotes may be left off, since a tag or a name has no
+                    // comma or bracket in it to end the bound early.
+                    "lang" | "code" => {
+                        let rest = rest.trim();
+                        let name: String = if rest.starts_with('"') {
+                            serde_json::from_str(rest).map_err(|_| {
+                                SugarError::Malformed(
+                                    s.to_string(),
+                                    "a language is a tag or a name, in double quotes or bare",
+                                )
+                            })?
+                        } else {
+                            rest.to_string()
+                        };
+                        out = bounded(out, word, Json::String(name));
+                    }
                     _ => {
                         return Err(SugarError::Malformed(
                             s.to_string(),
-                            "a string's bounds are `len`, `size`, or `match`",
+                            "a string's bounds are `len`, `size`, `match`, `lang`, or `code`",
                         ));
                     }
                 }
@@ -704,7 +722,7 @@ mod tests {
             ("i32[..]", "bounds nothing"),
             ("i32[a..b]", "must be an integer"),
             ("i32[0..5][1]", "given once"),
-            ("str[width 3]", "`len`, `size`, or `match`"),
+            ("str[width 3]", "`len`, `size`, `match`, `lang`, or `code`"),
         ] {
             let err = parse_type_sugar(spelled).expect_err(spelled).to_string();
             assert!(err.contains(why), "{spelled}: {err}");
@@ -735,6 +753,19 @@ mod tests {
             "future<str>[wait 100..]",
             "future<i64>[wait ..30000]",
         ] {
+            assert_eq!(sugar(spelled).to_string(), spelled);
+        }
+    }
+
+    #[test]
+    fn a_language_expands_quoted_or_bare_and_reads_back_quoted() {
+        assert_eq!(sugar(r#"str[lang "es"]"#), Type::String.in_language("es"));
+        assert_eq!(sugar("str[lang pt-BR]"), Type::String.in_language("pt-BR"));
+        assert_eq!(
+            sugar("str[len 1.., code python]"),
+            Type::String.counted(Bounds::at_least(1)).in_code("python")
+        );
+        for spelled in [r#"str[lang "es-MX"]"#, r#"str[size ..4096, code "rust"]"#] {
             assert_eq!(sugar(spelled).to_string(), spelled);
         }
     }

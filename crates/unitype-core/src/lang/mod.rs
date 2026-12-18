@@ -402,10 +402,18 @@ impl LanguageProfile {
             len,
             size,
             pattern,
+            lang,
+            code,
             wait,
         } = ty
         {
             out.push(describe_bounds(of, value, len, size, pattern, wait));
+            if let Some(lang) = lang {
+                out.push(format!("text in the language tagged {lang:?}"));
+            }
+            if let Some(code) = code {
+                out.push(format!("source code in {code}"));
+            }
         }
         for child in ty.children() {
             self.gather(child, out);

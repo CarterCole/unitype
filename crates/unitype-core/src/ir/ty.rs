@@ -322,7 +322,10 @@ pub enum Type {
     /// may be bounded depends on the type. An integer's `value`; the `len` of a
     /// list, a map, or bytes, counting items, entries, or bytes; and a string's
     /// `len` in Unicode scalar values and `size` in UTF-8 bytes, which differ,
-    /// and which each language's own `length` counts differently.
+    /// and which each language's own `length` counts differently. A string
+    /// may also say what it is written in, a human language by `lang` or a
+    /// programming language by `code`; neither changes the wire form, which
+    /// is the bare string, but each makes a type of its own.
     Bounded {
         /// The type being bounded.
         of: Box<Type>,
@@ -339,6 +342,16 @@ pub enum Type {
         /// restriction class for strings: `str[match "[a-z]+"]`.
         #[serde(default, rename = "match", skip_serializing_if = "Option::is_none")]
         pattern: Option<String>,
+        /// The human language a string is written in, as a BCP 47 tag:
+        /// `str[lang "es"]`. Part of the type's identity, never checked
+        /// against the text, and narrowed by region: `es-MX` is within `es`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lang: Option<String>,
+        /// The programming language a string is written in, by its lowercase
+        /// common name: `str[code "python"]`. Like `lang`, it is part of the
+        /// type's identity and never checked against the text.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<String>,
         /// The window in which a future must deliver its value, in
         /// milliseconds from the call that produced it: `future<T>[wait 100..5000]`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -353,6 +366,8 @@ struct Restrictions {
     len: Option<Bounds>,
     size: Option<Bounds>,
     pattern: Option<String>,
+    lang: Option<String>,
+    code: Option<String>,
     wait: Option<Bounds>,
 }
 
@@ -423,6 +438,8 @@ impl fmt::Display for Type {
                 len,
                 size,
                 pattern,
+                lang,
+                code,
                 wait,
             } => match of.as_ref() {
                 Type::List { of: item } => match len {
@@ -442,6 +459,18 @@ impl fmt::Display for Type {
                         // comma or a bracket reads back as one value.
                         let quoted = serde_json::to_string(pattern).unwrap_or_default();
                         parts.push(format!("match {quoted}"));
+                    }
+                    if let Some(lang) = lang {
+                        parts.push(format!(
+                            "lang {}",
+                            serde_json::to_string(lang).unwrap_or_default()
+                        ));
+                    }
+                    if let Some(code) = code {
+                        parts.push(format!(
+                            "code {}",
+                            serde_json::to_string(code).unwrap_or_default()
+                        ));
                     }
                     if parts.is_empty() {
                         write!(f, "{of}")
@@ -552,6 +581,20 @@ impl Type {
         self.bounded(|r| r.pattern = Some(pattern))
     }
 
+    /// `self`, a string, written in the human language `tag` names:
+    /// `str[lang "es"]`.
+    pub fn in_language(self, tag: impl Into<String>) -> Type {
+        let tag = tag.into();
+        self.bounded(|r| r.lang = Some(tag))
+    }
+
+    /// `self`, a string, written in the programming language `name` names:
+    /// `str[code "python"]`.
+    pub fn in_code(self, name: impl Into<String>) -> Type {
+        let name = name.into();
+        self.bounded(|r| r.code = Some(name))
+    }
+
     /// `self`, a future, with the window its value must arrive in:
     /// `future<T>[wait 100..5000]`.
     pub fn waiting(self, window: Bounds) -> Type {
@@ -576,6 +619,8 @@ impl Type {
                 len,
                 size,
                 pattern,
+                lang,
+                code,
                 wait,
             } => (
                 of,
@@ -584,6 +629,8 @@ impl Type {
                     len,
                     size,
                     pattern,
+                    lang,
+                    code,
                     wait,
                 },
             ),
@@ -596,6 +643,8 @@ impl Type {
             len: r.len,
             size: r.size,
             pattern: r.pattern,
+            lang: r.lang,
+            code: r.code,
             wait: r.wait,
         }
     }
@@ -715,6 +764,8 @@ impl Type {
                 len,
                 size,
                 pattern,
+                lang,
+                code,
                 wait,
                 ..
             } => Type::Bounded {
@@ -723,6 +774,8 @@ impl Type {
                 len: *len,
                 size: *size,
                 pattern: pattern.clone(),
+                lang: lang.clone(),
+                code: code.clone(),
                 wait: *wait,
             },
             Type::Map { .. } => {
@@ -855,6 +908,19 @@ mod tests {
         );
         assert_eq!(serde_json::from_str::<Type>(&j).unwrap(), t);
         assert_eq!(t.unbounded(), &Type::String);
+    }
+
+    #[test]
+    fn a_language_serializes_beside_the_string_and_reads_back_as_written() {
+        let spanish = Type::String.in_language("es");
+        assert_eq!(
+            serde_json::to_string(&spanish).unwrap(),
+            r#"{"k":"bounded","of":{"k":"string"},"lang":"es"}"#
+        );
+        assert_eq!(spanish.to_string(), r#"str[lang "es"]"#);
+        let python = Type::String.counted(Bounds::at_least(1)).in_code("python");
+        assert_eq!(python.to_string(), r#"str[len 1.., code "python"]"#);
+        assert_eq!(python.unbounded(), &Type::String);
     }
 
     #[test]

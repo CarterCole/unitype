@@ -76,6 +76,13 @@ today.
   proof that misses its window is passed over for one that meets it. A
   restriction class is a signature with no proof that others refine: a
   signature that promises a window follows a class that asks for one.
+- **Languages.** A string can say what it is written in: a human language by
+  its BCP 47 tag, `str[lang "es"]`, or a programming language by its name,
+  `str[code "python"]`. The wire form is still the bare string, but each
+  language is a type of its own with its own address, so a Python snippet does
+  not go where Spanish text is wanted. A regional tag narrows its language:
+  `str[lang "es-MX"]` goes where `str[lang "es"]` does. A value that may be in
+  any of several languages is an enum with one variant per language.
 - **Bridges.** Derived from two declarations, composed along a path, and run
   through the same expression language a person writes a proof in. An
   equivalence — the same data renamed and reordered — loses nothing, so one
