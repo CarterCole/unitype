@@ -68,6 +68,17 @@ fn pattern_fits(have: &Option<String>, want: &Option<String>) -> bool {
     }
 }
 
+/// A string in a language fits wherever that language, or a broader one, is
+/// wanted: `str[lang "es-MX"]` goes where `str[lang "es"]` does. A string that
+/// does not say its language fits nowhere a language is asked for.
+fn lang_fits(have: &Option<String>, want: &Option<String>) -> bool {
+    match (have, want) {
+        (_, None) => true,
+        (None, Some(_)) => false,
+        (Some(have), Some(want)) => crate::ir::restrict::lang_within(have, want),
+    }
+}
+
 /// A count as a bound sees it.
 fn count(n: usize) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
@@ -230,10 +241,15 @@ impl CheckedWorkspace {
                         len,
                         size,
                         pattern,
+                        lang,
+                        code,
                         ..
                     },
                 ) => {
-                    self.sub(a, of, seen)
+                    // A bare literal does not say what it is written in.
+                    lang.is_none()
+                        && code.is_none()
+                        && self.sub(a, of, seen)
                         && len.is_none_or(|len| len.contains(count(s.chars().count())))
                         && size.is_none_or(|size| size.contains(count(s.len())))
                         && pattern
@@ -321,6 +337,8 @@ impl CheckedWorkspace {
                     len: lx,
                     size: sx,
                     pattern: px,
+                    lang: gx,
+                    code: cx,
                     wait: wx,
                 },
                 Type::Bounded {
@@ -329,6 +347,8 @@ impl CheckedWorkspace {
                     len: ly,
                     size: sy,
                     pattern: py,
+                    lang: gy,
+                    code: cy,
                     wait: wy,
                 },
             ) => {
@@ -337,6 +357,8 @@ impl CheckedWorkspace {
                     && within(lx, ly)
                     && within(sx, sy)
                     && pattern_fits(px, py)
+                    && lang_fits(gx, gy)
+                    && pattern_fits(cx, cy)
                     && within(wx, wy)
             }
 
@@ -648,6 +670,39 @@ mod tests {
         );
         assert!(ws.is_subtype(&Type::lit_str("abc"), &word));
         assert!(!ws.is_subtype(&Type::lit_str("abc1"), &word));
+    }
+
+    #[test]
+    fn a_language_narrows_by_region_and_never_crosses_into_another() {
+        let ws = ws();
+        let spanish = Type::String.in_language("es");
+        let mexican = Type::String.in_language("es-MX");
+        let python = Type::String.in_code("python");
+        assert!(
+            ws.is_subtype(&spanish, &Type::String),
+            "its values are strings"
+        );
+        assert!(ws.is_subtype(&python, &Type::String));
+        assert!(
+            !ws.is_subtype(&Type::String, &spanish),
+            "a plain string says no language"
+        );
+        assert!(
+            ws.is_subtype(&mexican, &spanish),
+            "Mexican Spanish is Spanish"
+        );
+        assert!(!ws.is_subtype(&spanish, &mexican));
+        assert!(!ws.is_subtype(&Type::String.in_language("en"), &spanish));
+        assert!(!ws.is_subtype(&python, &Type::String.in_code("rust")));
+        assert!(!ws.is_subtype(&Type::String.in_code("es"), &spanish));
+        assert!(
+            !ws.is_subtype(&Type::lit_str("hola"), &spanish),
+            "a bare literal does not say what it is written in"
+        );
+        assert!(ws.is_subtype(
+            &Type::String.counted(Bounds::at_most(10)).in_language("es"),
+            &spanish
+        ));
     }
 
     #[test]

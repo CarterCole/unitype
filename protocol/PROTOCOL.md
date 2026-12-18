@@ -102,6 +102,15 @@ Notes on the choices, each of which affects what is representable:
   ones; a literal fits when its value, or its counts, do; and an `i64` bounded
   within ±2^53 may be used where `f64` is expected, which the unbounded one may
   not.
+- **Languages.** A string may say what it is written in, under `lang` or
+  `code`, never both, as a JSON string. `lang` is a well-formed BCP 47 tag
+  (`es`, `pt-BR`, `zh-Hant-TW`), not looked up in the registry, and canonical
+  form writes it in the recommended case (`es-MX`). `code` is a programming
+  language's lowercase common name (`python`, `rust`, `c++`). Neither changes
+  the wire form or is checked against a value; both are part of the type's
+  identity. `str[lang A]` is a subtype of `str[lang B]` when `A` is `B` or
+  begins with `B-` (RFC 4647 basic filtering); `str[code A]` only of itself; a
+  bare string literal fits neither.
 - **Restrictions.** A string may be restricted to the strings a regular
   expression matches in full: `str[match "[a-z]+"]`. The expression is in
   Rust's `regex` syntax, written as a JSON string, and anchored at both ends, so
@@ -308,6 +317,7 @@ canonical output.
 | `"future<T>[wait 100..5000]"`, `"future<T>[wait 100..]"`, `"future<T>[wait ..5000]"` | a future whose value arrives within the window, in milliseconds |
 | `"future<T>[wait not before 100 and not by 5000]"`, `"future<T>[wait up until 5000]"` | the same windows in words: `not before` is at least, `up until` is at most, `not by` is before |
 | `str[match "[a-z]+"]`, `str[len 1..63, match "[a-z]+"]` | a string matching a regular expression in full |
+| `str[lang "es"]`, `str[len 1.., code "python"]` | a string written in a human language (a BCP 47 tag) or a programming language |
 
 Expansion is directed by the schema, so a string is expanded only where a type
 belongs. Under `{"k":"map"}` the `value` member is a type and is expanded; under

@@ -348,6 +348,35 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_language_is_part_of_what_a_string_type_is() {
+        let spanish = local_hash(&Type::String.in_language("es"));
+        assert_ne!(
+            spanish,
+            local_hash(&Type::String),
+            "a language changes the address"
+        );
+        assert_ne!(spanish, local_hash(&Type::String.in_language("en")));
+        assert_ne!(
+            local_hash(&Type::String.in_code("python")),
+            local_hash(&Type::String.in_code("rust"))
+        );
+        assert_ne!(
+            local_hash(&Type::String.in_code("es")),
+            spanish,
+            "a programming language is not a human one of the same name"
+        );
+        assert_eq!(
+            local_hash(&Type::String.in_language("ES-mx")),
+            local_hash(&Type::String.in_language("es-MX")),
+            "a tag is compared in the case BCP 47 recommends"
+        );
+        assert_eq!(
+            local_hash(&Type::String.in_code("Python")),
+            local_hash(&Type::String.in_code("python"))
+        );
+    }
+
     fn id(s: &str) -> Ident {
         Ident::new(s).unwrap()
     }

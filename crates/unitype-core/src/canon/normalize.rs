@@ -58,26 +58,42 @@ pub fn normalize_type(t: &Type) -> Type {
             len,
             size,
             pattern,
+            lang,
+            code,
             wait,
-        } => normalize_bounded(*of, value, len, size, pattern, wait),
+        } => normalize_bounded(*of, value, len, size, pattern, lang, code, wait),
         other => other,
     }
 }
 
 /// Drops a bound with neither end, which bounds nothing, and the node itself
 /// once nothing is left for it to say. A pattern always says something, even
-/// the empty one, which admits only the empty string.
+/// the empty one, which admits only the empty string. A language is written in
+/// the one case it is compared in, so `ES-mx` and `es-MX` share an address.
+#[allow(clippy::too_many_arguments)]
 fn normalize_bounded(
     of: Type,
     value: Option<Bounds>,
     len: Option<Bounds>,
     size: Option<Bounds>,
     pattern: Option<String>,
+    lang: Option<String>,
+    code: Option<String>,
     wait: Option<Bounds>,
 ) -> Type {
+    use crate::ir::restrict::{normalize_code_name, normalize_lang_tag};
     let kept = |bounds: Option<Bounds>| bounds.filter(|b| !b.is_open());
     let (value, len, size, wait) = (kept(value), kept(len), kept(size), kept(wait));
-    if value.is_none() && len.is_none() && size.is_none() && pattern.is_none() && wait.is_none() {
+    let lang = lang.map(|tag| normalize_lang_tag(&tag));
+    let code = code.map(|name| normalize_code_name(&name));
+    if value.is_none()
+        && len.is_none()
+        && size.is_none()
+        && pattern.is_none()
+        && lang.is_none()
+        && code.is_none()
+        && wait.is_none()
+    {
         return of;
     }
     Type::Bounded {
@@ -86,6 +102,8 @@ fn normalize_bounded(
         len,
         size,
         pattern,
+        lang,
+        code,
         wait,
     }
 }
