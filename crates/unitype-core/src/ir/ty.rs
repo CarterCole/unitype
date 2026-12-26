@@ -352,6 +352,13 @@ pub enum Type {
         /// type's identity and never checked against the text.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         code: Option<String>,
+        /// That a string of `code` parses as a program in that language:
+        /// `str[code "python", valid]`. Unlike `code` alone, which only claims
+        /// a language, this is checked at the boundary by that language's own
+        /// grammar, so a value of the type is correct by construction. Needs
+        /// `code`, and a language this build has a grammar for.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        valid: bool,
         /// The window in which a future must deliver its value, in
         /// milliseconds from the call that produced it: `future<T>[wait 100..5000]`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -368,6 +375,7 @@ struct Restrictions {
     pattern: Option<String>,
     lang: Option<String>,
     code: Option<String>,
+    valid: bool,
     wait: Option<Bounds>,
 }
 
@@ -440,6 +448,7 @@ impl fmt::Display for Type {
                 pattern,
                 lang,
                 code,
+                valid,
                 wait,
             } => match of.as_ref() {
                 Type::List { of: item } => match len {
@@ -471,6 +480,9 @@ impl fmt::Display for Type {
                             "code {}",
                             serde_json::to_string(code).unwrap_or_default()
                         ));
+                    }
+                    if *valid {
+                        parts.push("valid".to_string());
                     }
                     if parts.is_empty() {
                         write!(f, "{of}")
@@ -595,6 +607,12 @@ impl Type {
         self.bounded(|r| r.code = Some(name))
     }
 
+    /// `self`, a string in a programming language, that must parse in it:
+    /// `str[code "python", valid]`. Set `code` first.
+    pub fn parsing(self) -> Type {
+        self.bounded(|r| r.valid = true)
+    }
+
     /// `self`, a future, with the window its value must arrive in:
     /// `future<T>[wait 100..5000]`.
     pub fn waiting(self, window: Bounds) -> Type {
@@ -621,6 +639,7 @@ impl Type {
                 pattern,
                 lang,
                 code,
+                valid,
                 wait,
             } => (
                 of,
@@ -631,6 +650,7 @@ impl Type {
                     pattern,
                     lang,
                     code,
+                    valid,
                     wait,
                 },
             ),
@@ -645,6 +665,7 @@ impl Type {
             pattern: r.pattern,
             lang: r.lang,
             code: r.code,
+            valid: r.valid,
             wait: r.wait,
         }
     }
@@ -766,6 +787,7 @@ impl Type {
                 pattern,
                 lang,
                 code,
+                valid,
                 wait,
                 ..
             } => Type::Bounded {
@@ -776,6 +798,7 @@ impl Type {
                 pattern: pattern.clone(),
                 lang: lang.clone(),
                 code: code.clone(),
+                valid: *valid,
                 wait: *wait,
             },
             Type::Map { .. } => {

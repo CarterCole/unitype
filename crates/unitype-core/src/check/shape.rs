@@ -533,6 +533,8 @@ enum ShapeNode {
         lang: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         code: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        valid: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         wait: Option<crate::ir::Bounds>,
     },
@@ -807,6 +809,7 @@ impl Lowering<'_> {
                 pattern,
                 lang,
                 code,
+                valid,
                 wait,
             } => ShapeNode::Bounded {
                 of: one(of),
@@ -816,6 +819,7 @@ impl Lowering<'_> {
                 pattern: pattern.clone(),
                 lang: lang.clone(),
                 code: code.clone(),
+                valid: *valid,
                 wait: *wait,
             },
             Type::Map { key, value } => ShapeNode::Map {

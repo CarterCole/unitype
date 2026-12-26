@@ -405,6 +405,7 @@ impl LanguageProfile {
             pattern,
             lang,
             code,
+            valid,
             wait,
         } = ty
         {
@@ -414,6 +415,9 @@ impl LanguageProfile {
             }
             if let Some(code) = code {
                 out.push(format!("source code in {code}"));
+            }
+            if *valid {
+                out.push("that parses".to_string());
             }
         }
         for child in ty.children() {

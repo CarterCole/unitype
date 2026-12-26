@@ -243,12 +243,14 @@ impl CheckedWorkspace {
                         pattern,
                         lang,
                         code,
+                        valid,
                         ..
                     },
                 ) => {
                     // A bare literal does not say what it is written in.
                     lang.is_none()
                         && code.is_none()
+                        && !valid
                         && self.sub(a, of, seen)
                         && len.is_none_or(|len| len.contains(count(s.chars().count())))
                         && size.is_none_or(|size| size.contains(count(s.len())))
@@ -339,6 +341,7 @@ impl CheckedWorkspace {
                     pattern: px,
                     lang: gx,
                     code: cx,
+                    valid: vax,
                     wait: wx,
                 },
                 Type::Bounded {
@@ -349,6 +352,7 @@ impl CheckedWorkspace {
                     pattern: py,
                     lang: gy,
                     code: cy,
+                    valid: vay,
                     wait: wy,
                 },
             ) => {
@@ -359,6 +363,8 @@ impl CheckedWorkspace {
                     && pattern_fits(px, py)
                     && lang_fits(gx, gy)
                     && pattern_fits(cx, cy)
+                    // Text that parses is text; the reverse is not known.
+                    && (*vax || !*vay)
                     && within(wx, wy)
             }
 

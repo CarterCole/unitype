@@ -1,0 +1,268 @@
+{
+  "name": "tc",
+  "doc": "Languages, platforms, and the steps between source text and something that runs. A Language is a marker that source can be written in; a Platform is a marker that something can execute on, and narrows from an operating system to a CPU. Source[L] is text in L, Executable[P] is what runs on P, and a step returns an Outcome that is either its value or a list of diagnostics. The grammar of a language is not here: `str[code \"python\", valid]` is checked against the grammar the build holds for that name.",
+  "types": [
+    {
+      "k": "interface",
+      "name": "Language",
+      "doc": "A language source can be written in."
+    },
+    {
+      "k": "interface",
+      "name": "Platform",
+      "doc": "Something an executable can run on."
+    },
+    {
+      "k": "struct",
+      "name": "Python",
+      "implements": [
+        "Language"
+      ],
+      "fields": []
+    },
+    {
+      "k": "struct",
+      "name": "CSharp",
+      "implements": [
+        "Language"
+      ],
+      "fields": []
+    },
+    {
+      "k": "struct",
+      "name": "Nix",
+      "implements": [
+        "Language"
+      ],
+      "fields": []
+    },
+    {
+      "k": "struct",
+      "name": "Linux",
+      "implements": [
+        "Platform"
+      ],
+      "fields": []
+    },
+    {
+      "k": "struct",
+      "name": "Mac",
+      "implements": [
+        "Platform"
+      ],
+      "fields": []
+    },
+    {
+      "k": "struct",
+      "name": "Windows",
+      "implements": [
+        "Platform"
+      ],
+      "fields": []
+    },
+    {
+      "k": "struct",
+      "name": "LinuxX64",
+      "extends": "Linux",
+      "implements": [
+        "Platform"
+      ],
+      "fields": []
+    },
+    {
+      "k": "struct",
+      "name": "Source",
+      "params": [
+        {
+          "name": "L",
+          "bounds": [
+            "Language"
+          ]
+        }
+      ],
+      "doc": "Text written in L.",
+      "fields": [
+        {
+          "name": "text",
+          "ty": "str"
+        }
+      ]
+    },
+    {
+      "k": "struct",
+      "name": "Executable",
+      "params": [
+        {
+          "name": "P",
+          "bounds": [
+            "Platform"
+          ]
+        }
+      ],
+      "doc": "Something that runs on P.",
+      "fields": [
+        {
+          "name": "image",
+          "ty": "bytes"
+        }
+      ]
+    },
+    {
+      "k": "struct",
+      "name": "Diagnostic",
+      "fields": [
+        {
+          "name": "line",
+          "ty": "i32"
+        },
+        {
+          "name": "message",
+          "ty": "str"
+        }
+      ]
+    },
+    {
+      "k": "enum",
+      "name": "Outcome",
+      "params": [
+        {
+          "name": "T"
+        }
+      ],
+      "variants": [
+        {
+          "name": "ok",
+          "payload": {
+            "k": "param",
+            "name": "T"
+          }
+        },
+        {
+          "name": "failed",
+          "payload": "[Diagnostic]"
+        }
+      ]
+    }
+  ],
+  "functions": [
+    {
+      "name": "parse",
+      "doc": "Text to Source[L], or where it fails to parse.",
+      "params_decl": [
+        {
+          "name": "L",
+          "bounds": [
+            "tc::Language"
+          ]
+        }
+      ],
+      "params": [
+        {
+          "name": "text",
+          "ty": "str"
+        }
+      ],
+      "ret": {
+        "k": "ref",
+        "name": "Outcome",
+        "args": [
+          {
+            "k": "ref",
+            "name": "Source",
+            "args": [
+              {
+                "k": "param",
+                "name": "L"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "compile",
+      "doc": "Source in L to something that runs on P.",
+      "params_decl": [
+        {
+          "name": "L",
+          "bounds": [
+            "tc::Language"
+          ]
+        },
+        {
+          "name": "P",
+          "bounds": [
+            "tc::Platform"
+          ]
+        }
+      ],
+      "params": [
+        {
+          "name": "src",
+          "ty": {
+            "k": "ref",
+            "name": "Source",
+            "args": [
+              {
+                "k": "param",
+                "name": "L"
+              }
+            ]
+          }
+        }
+      ],
+      "ret": {
+        "k": "ref",
+        "name": "Outcome",
+        "args": [
+          {
+            "k": "ref",
+            "name": "Executable",
+            "args": [
+              {
+                "k": "param",
+                "name": "P"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "compile_csharp_linux",
+      "params": [
+        {
+          "name": "src",
+          "ty": {
+            "k": "ref",
+            "name": "Source",
+            "args": [
+              {
+                "k": "ref",
+                "name": "CSharp",
+                "args": []
+              }
+            ]
+          }
+        }
+      ],
+      "ret": {
+        "k": "ref",
+        "name": "Outcome",
+        "args": [
+          {
+            "k": "ref",
+            "name": "Executable",
+            "args": [
+              {
+                "k": "ref",
+                "name": "LinuxX64",
+                "args": []
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

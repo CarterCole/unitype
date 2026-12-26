@@ -60,8 +60,9 @@ pub fn normalize_type(t: &Type) -> Type {
             pattern,
             lang,
             code,
+            valid,
             wait,
-        } => normalize_bounded(*of, value, len, size, pattern, lang, code, wait),
+        } => normalize_bounded(*of, value, len, size, pattern, lang, code, valid, wait),
         other => other,
     }
 }
@@ -79,6 +80,7 @@ fn normalize_bounded(
     pattern: Option<String>,
     lang: Option<String>,
     code: Option<String>,
+    valid: bool,
     wait: Option<Bounds>,
 ) -> Type {
     use crate::ir::restrict::{normalize_code_name, normalize_lang_tag};
@@ -92,6 +94,7 @@ fn normalize_bounded(
         && pattern.is_none()
         && lang.is_none()
         && code.is_none()
+        && !valid
         && wait.is_none()
     {
         return of;
@@ -104,6 +107,7 @@ fn normalize_bounded(
         pattern,
         lang,
         code,
+        valid,
         wait,
     }
 }

@@ -499,6 +499,11 @@ fn bounds_on(s: &str, base: Json, spec: &str) -> Result<Json, SugarError> {
         "string" => {
             let mut out = base;
             for part in split_outside_quotes(spec) {
+                // `valid` stands alone: `str[code "python", valid]`.
+                if part.trim() == "valid" {
+                    out = bounded(out, "valid", Json::Bool(true));
+                    continue;
+                }
                 let Some((word, rest)) = part.trim().split_once(char::is_whitespace) else {
                     return Err(SugarError::Malformed(
                         s.to_string(),
@@ -536,7 +541,7 @@ fn bounds_on(s: &str, base: Json, spec: &str) -> Result<Json, SugarError> {
                     _ => {
                         return Err(SugarError::Malformed(
                             s.to_string(),
-                            "a string's bounds are `len`, `size`, `match`, `lang`, or `code`",
+                            "a string's bounds are `len`, `size`, `match`, `lang`, `code`, or `valid`",
                         ));
                     }
                 }
@@ -722,7 +727,7 @@ mod tests {
             ("i32[..]", "bounds nothing"),
             ("i32[a..b]", "must be an integer"),
             ("i32[0..5][1]", "given once"),
-            ("str[width 3]", "`len`, `size`, `match`, `lang`, or `code`"),
+            ("str[width 3]", "`len`, `size`, `match`, `lang`, `code`, or `valid`"),
         ] {
             let err = parse_type_sugar(spelled).expect_err(spelled).to_string();
             assert!(err.contains(why), "{spelled}: {err}");
