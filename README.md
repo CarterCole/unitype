@@ -83,6 +83,12 @@ today.
   not go where Spanish text is wanted. A regional tag narrows its language:
   `str[lang "es-MX"]` goes where `str[lang "es"]` does. A value that may be in
   any of several languages is an enum with one variant per language.
+  `str[code "python", valid]` goes further: the text must parse in that
+  language's grammar (tree-sitter: Python, Rust, Go, TypeScript, Haskell, C#,
+  Nix), checked where a value crosses a boundary. It is a type of its own with
+  its own address, and fits where plain `str[code "python"]` does but not the
+  other way, so a signature can ask for source that parses and be handed
+  nothing else. Syntax only: names and types are not resolved.
 - **Bridges.** Derived from two declarations, composed along a path, and run
   through the same expression language a person writes a proof in. An
   equivalence — the same data renamed and reordered — loses nothing, so one

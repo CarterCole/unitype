@@ -340,6 +340,7 @@ fn check_bounded(node: &Type, path: &TypePath, diags: &mut Diagnostics) {
         pattern,
         lang,
         code,
+        valid,
         wait,
     } = node
     else {
@@ -423,6 +424,16 @@ fn check_bounded(node: &Type, path: &TypePath, diags: &mut Diagnostics) {
             bad(format!(
                 "`code` {code:?} is not a programming language name such as \"python\" or \"rust\""
             ));
+        }
+    }
+    if *valid {
+        match code {
+            None => bad("`valid` says a string parses, and needs a `code` to say in what".into()),
+            Some(name) if !crate::syntax::knows(name) => bad(format!(
+                "`valid` needs a grammar for {name:?}, and this build has one for {}",
+                crate::syntax::LANGUAGES.join(", ")
+            )),
+            Some(_) => {}
         }
     }
     if lang.is_some() && code.is_some() {

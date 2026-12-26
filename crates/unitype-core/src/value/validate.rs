@@ -180,6 +180,8 @@ impl CheckedWorkspace {
                     len,
                     size,
                     pattern,
+                    code,
+                    valid,
                     ..
                 },
                 _,
@@ -192,6 +194,16 @@ impl CheckedWorkspace {
                 // A string restricted by a pattern must match all of it. A
                 // future's window is not a property of the value: dispatch
                 // checks it when the value is delivered.
+                if let (true, Some(code), Value::Str(text)) = (*valid, code, value) {
+                    if let Err(why) = crate::syntax::check(code, text) {
+                        errors.push(ValueError::saying(
+                            path,
+                            ty,
+                            value,
+                            format!("not valid {code}: {why}"),
+                        ));
+                    }
+                }
                 if let (Some(pattern), Value::Str(text)) = (pattern, value) {
                     if !crate::ir::restrict::full_match(pattern, text).unwrap_or(false) {
                         errors.push(ValueError::saying(
@@ -810,5 +822,23 @@ mod tests {
         for v in [Value::Null, Value::Int(1), Value::List(vec![])] {
             assert!(ws.validate(&v, &Type::Any).is_ok());
         }
+    }
+
+    #[test]
+    fn code_marked_valid_must_parse() {
+        let ws = ws();
+        let ty = Type::String.in_code("nix").parsing();
+        assert!(ws.validate(&Value::Str("{ a = 1; }".into()), &ty).is_ok());
+        let bad = ws
+            .validate(&Value::Str("{ a = ".into()), &ty)
+            .expect_err("it does not parse")
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(bad.contains("not valid nix"), "{bad}");
+        // Plain code is only claimed, never checked.
+        let claimed = Type::String.in_code("nix");
+        assert!(ws.validate(&Value::Str("{ a = ".into()), &claimed).is_ok());
     }
 }
