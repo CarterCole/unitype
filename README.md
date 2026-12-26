@@ -491,6 +491,7 @@ crates/unitype-cli/         the `unitype` command
 examples/demo/              a worked example: shapes, three proofs of sort, a bridge
 examples/http/              one call, and what each platform calls it
 examples/fetch/             one call proved in Python, Node, and Rust, and checked
+examples/toolchain/         languages, platforms, Source[L], Executable[P], and Outcome[T]
 site/                       types.cartercole.net, published with ./deploy.sh
 ```
 
